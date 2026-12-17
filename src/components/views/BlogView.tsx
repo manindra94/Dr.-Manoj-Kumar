@@ -1,23 +1,19 @@
 import React, { useState, useEffect } from 'react';
 import {
-  BookOpen,
   Clock,
   ArrowRight,
-  Tag,
   Bookmark,
   Mail,
   CheckCircle2,
   Plus,
   Edit3,
   Trash2,
-  ShieldCheck,
   Heart,
   MessageSquare,
   Send,
-  User,
-  Share2,
   Search,
-  X
+  X,
+  AlertCircle
 } from 'lucide-react';
 import { localDB, StorageState } from '../../lib/db';
 import { useAuth } from '../../lib/AuthContext';
@@ -40,10 +36,14 @@ export const BlogView: React.FC<BlogViewProps> = ({
   const [searchQuery, setSearchQuery] = useState(initialSearchQuery || '');
   const [selectedPost, setSelectedPost] = useState<BlogPost | null>(dbState.blogPosts[0] || null);
   const [newsletterEmail, setNewsletterEmail] = useState('');
-  const [subscribed, setSubscribed] = useState(false);
+  const [isSubscribing, setIsSubscribing] = useState(false);
+  const [subscribeNotice, setSubscribeNotice] = useState<string | null>(null);
+  const [subscribeError, setSubscribeError] = useState<string | null>(null);
   const [commentText, setCommentText] = useState('');
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
 
   const { user, isAdmin } = useAuth();
+  const currentUserId = user?.uid || 'guest-user';
 
   useEffect(() => {
     if (initialSearchQuery !== undefined) {
@@ -63,29 +63,32 @@ export const BlogView: React.FC<BlogViewProps> = ({
   useEffect(() => {
     return localDB.subscribe((state) => {
       setDbState(state);
-      if (selectedPost) {
-        const updated = (state.blogPosts || []).find((p) => p.id === selectedPost.id);
-        if (updated) setSelectedPost(updated);
-      } else if ((state.blogPosts || []).length > 0) {
-        setSelectedPost(state.blogPosts[0]);
-      }
+      setSelectedPost((prev) => {
+        if (prev) {
+          const updated = (state.blogPosts || []).find((p) => p.id === prev.id);
+          if (updated) return updated;
+        }
+        return (state.blogPosts || [])[0] || null;
+      });
     });
-  }, [selectedPost]);
+  }, []);
 
-  const handleDelete = async (e: React.MouseEvent, id: string, title: string) => {
+  const handleDelete = async (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
-    if (confirm(`Are you sure you want to delete lab log: "${title}"?`)) {
+    if (pendingDeleteId === id) {
       await localDB.deleteBlogPost(id);
       if (selectedPost?.id === id) {
         setSelectedPost(null);
       }
+      setPendingDeleteId(null);
+    } else {
+      setPendingDeleteId(id);
     }
   };
 
   const handleLike = (e: React.MouseEvent, postId: string) => {
     e.stopPropagation();
-    const userId = user?.id || 'guest-user';
-    localDB.toggleLikeBlogPost(postId, userId);
+    localDB.toggleLikeBlogPost(postId, currentUserId);
   };
 
   const handleAddComment = (e: React.FormEvent) => {
@@ -93,22 +96,36 @@ export const BlogView: React.FC<BlogViewProps> = ({
     if (!selectedPost || !commentText.trim()) return;
 
     localDB.addBlogComment(selectedPost.id, {
+      userId: currentUserId,
       authorName: user?.displayName || 'Visiting Researcher',
       authorRole: isAdmin ? 'Admin' : 'Researcher',
       content: commentText.trim(),
-      userAvatar: user?.avatarUrl
+      userAvatar: user?.photoURL || undefined
     });
 
     setCommentText('');
   };
 
-  const handleSubscribe = (e: React.FormEvent) => {
+  const handleSubscribe = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newsletterEmail) {
-      setSubscribed(true);
-      localDB.addTelemetry(`Newsletter subscription registered for ${newsletterEmail}`, 'system', 'success');
-      setTimeout(() => setSubscribed(false), 4000);
+    setSubscribeError(null);
+    setSubscribeNotice(null);
+
+    if (!newsletterEmail.trim()) return;
+    setIsSubscribing(true);
+    try {
+      const res = await localDB.subscribeNewsletter(newsletterEmail.trim());
+      if (res.alreadyExists) {
+        setSubscribeNotice(`${newsletterEmail.trim()} is already subscribed to the monthly technical bulletins.`);
+      } else {
+        setSubscribeNotice(`Subscribed ${res.subscriber.email} successfully! Saved to SQLite & Cloud subscriber registry.`);
+      }
+      localDB.addTelemetry(`Newsletter subscription processed for ${newsletterEmail.trim()}`, 'system', 'success');
       setNewsletterEmail('');
+    } catch (err: any) {
+      setSubscribeError(err?.message || 'Unable to register subscription. Please enter a valid email.');
+    } finally {
+      setIsSubscribing(false);
     }
   };
 
@@ -123,6 +140,8 @@ export const BlogView: React.FC<BlogViewProps> = ({
       (post.tags && post.tags.some((t) => t.toLowerCase().includes(q)))
     );
   });
+
+  const heroImage = selectedPost ? selectedPost.coverImage || selectedPost.imageUrl : undefined;
 
   return (
     <div className="space-y-8 pb-20 animate-in fade-in duration-300">
@@ -172,11 +191,10 @@ export const BlogView: React.FC<BlogViewProps> = ({
             </div>
           </div>
 
-          {/* Cover image if available */}
-          {selectedPost.coverImage && (
+          {heroImage && (
             <div className="w-full h-64 rounded-xl overflow-hidden border border-[#273647] bg-[#051424] relative shadow-inner">
               <img
-                src={selectedPost.coverImage}
+                src={heroImage}
                 alt={selectedPost.title}
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"
@@ -196,7 +214,7 @@ export const BlogView: React.FC<BlogViewProps> = ({
           </p>
 
           <div className="flex flex-wrap gap-2 pt-2 font-mono text-xs">
-            {selectedPost.tags.map((tag, idx) => (
+            {(selectedPost.tags || []).map((tag, idx) => (
               <span key={idx} className="px-2.5 py-1 rounded bg-[#051424] text-[#2fd9f4] border border-[#273647]">
                 {tag}
               </span>
@@ -210,13 +228,17 @@ export const BlogView: React.FC<BlogViewProps> = ({
               <button
                 onClick={(e) => handleLike(e, selectedPost.id)}
                 className={`px-3 py-1.5 rounded-lg border flex items-center gap-1.5 transition-all ${
-                  selectedPost.likedBy?.includes(user?.id || '')
+                  selectedPost.likedBy?.includes(currentUserId)
                     ? 'bg-rose-950/60 border-rose-500 text-rose-400 font-bold'
                     : 'bg-[#051424] border-[#273647] text-[#c6c6cd] hover:text-rose-400'
                 }`}
                 title="Like this research log"
               >
-                <Heart className={`w-3.5 h-3.5 ${selectedPost.likedBy?.includes(user?.id || '') ? 'fill-rose-400 text-rose-400' : ''}`} />
+                <Heart
+                  className={`w-3.5 h-3.5 ${
+                    selectedPost.likedBy?.includes(currentUserId) ? 'fill-rose-400 text-rose-400' : ''
+                  }`}
+                />
                 <span>{selectedPost.likesCount || 0} Likes</span>
               </button>
 
@@ -256,36 +278,44 @@ export const BlogView: React.FC<BlogViewProps> = ({
               <span>PEER DISCUSSION & LAB COMMENTS ({selectedPost.comments?.length || 0})</span>
             </div>
 
-            {/* Comment List */}
             <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1 font-mono text-xs">
               {(!selectedPost.comments || selectedPost.comments.length === 0) ? (
                 <div className="p-3 rounded-lg bg-[#051424] border border-[#273647] text-slate-400 text-center text-xs">
                   No comments yet. Be the first researcher to contribute insights!
                 </div>
               ) : (
-                selectedPost.comments.map((comm) => (
-                  <div
-                    key={comm.id}
-                    className="p-3 rounded-xl bg-[#051424] border border-[#273647] space-y-1.5"
-                  >
-                    <div className="flex items-center justify-between text-[11px]">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-[#d4e4fa]">{comm.authorName}</span>
-                        <span className={`px-1.5 py-0.2 rounded text-[9px] uppercase font-bold ${
-                          comm.authorRole === 'Admin' ? 'bg-[#ffc640]/20 text-[#ffc640]' : 'bg-[#2fd9f4]/20 text-[#2fd9f4]'
-                        }`}>
-                          {comm.authorRole}
-                        </span>
+                selectedPost.comments.map((comm) => {
+                  const author = comm.authorName || comm.userName || 'Researcher';
+                  const role = comm.authorRole || comm.userRole || 'Researcher';
+                  const body = comm.content || comm.text || '';
+                  const when = comm.timestamp || comm.date || '';
+                  return (
+                    <div
+                      key={comm.id}
+                      className="p-3 rounded-xl bg-[#051424] border border-[#273647] space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between text-[11px]">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-[#d4e4fa]">{author}</span>
+                          <span
+                            className={`px-1.5 py-0.2 rounded text-[9px] uppercase font-bold ${
+                              role === 'Admin'
+                                ? 'bg-[#ffc640]/20 text-[#ffc640]'
+                                : 'bg-[#2fd9f4]/20 text-[#2fd9f4]'
+                            }`}
+                          >
+                            {role}
+                          </span>
+                        </div>
+                        <span className="text-[#c6c6cd] text-[10px]">{when}</span>
                       </div>
-                      <span className="text-[#c6c6cd] text-[10px]">{comm.timestamp}</span>
+                      <p className="text-slate-300 font-sans text-xs leading-relaxed">{body}</p>
                     </div>
-                    <p className="text-slate-300 font-sans text-xs leading-relaxed">{comm.content}</p>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
 
-            {/* Add Comment Form for Researcher/Admin */}
             <form onSubmit={handleAddComment} className="flex gap-2">
               <input
                 type="text"
@@ -345,71 +375,93 @@ export const BlogView: React.FC<BlogViewProps> = ({
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {filteredBlogPosts.map((post) => (
-            <article
-              key={post.id}
-              onClick={() => setSelectedPost(post)}
-              className={`p-5 rounded-2xl bg-[#122131] border transition-all cursor-pointer space-y-3 shadow-md ${
-                selectedPost?.id === post.id
-                  ? 'border-[#ffc640] shadow-lg'
-                  : 'border-[#1c2b3c] hover:border-[#ffc640]/40'
-              }`}
-            >
-              <div className="flex items-center justify-between text-xs font-mono text-[#2fd9f4]">
-                <span>{post.logCode}</span>
-                <span className="text-[#c6c6cd]">{post.date}</span>
-              </div>
+            {filteredBlogPosts.map((post) => {
+              const cardImg = post.coverImage || post.imageUrl;
+              const isConfirming = pendingDeleteId === post.id;
+              return (
+                <article
+                  key={post.id}
+                  onClick={() => setSelectedPost(post)}
+                  className={`p-5 rounded-2xl bg-[#122131] border transition-all cursor-pointer space-y-3 shadow-md ${
+                    selectedPost?.id === post.id
+                      ? 'border-[#ffc640] shadow-lg'
+                      : 'border-[#1c2b3c] hover:border-[#ffc640]/40'
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-xs font-mono text-[#2fd9f4]">
+                    <span>{post.logCode}</span>
+                    <span className="text-[#c6c6cd]">{post.date}</span>
+                  </div>
 
-              {post.coverImage && (
-                <div className="w-full h-32 rounded-lg overflow-hidden border border-[#273647] bg-[#051424]">
-                  <img
-                    src={post.coverImage}
-                    alt={post.title}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-              )}
-
-              <h3 className="font-serif font-bold text-lg text-[#d4e4fa] hover:text-[#ffc640] transition-colors leading-snug">
-                {post.title}
-              </h3>
-
-              <p className="text-xs text-[#c6c6cd] line-clamp-2 leading-relaxed font-sans">
-                {post.content}
-              </p>
-
-              <div className="flex items-center justify-between pt-2 border-t border-[#1c2b3c] text-xs font-mono text-[#ffc640]">
-                <div className="flex items-center gap-3">
-                  <span>{post.readTime} read</span>
-                  <span className="text-[#c6c6cd]">•</span>
-                  <span className="text-rose-400 flex items-center gap-1">
-                    <Heart className="w-3 h-3" /> {post.likesCount || 0}
-                  </span>
-                  <span className="text-[#2fd9f4] flex items-center gap-1">
-                    <MessageSquare className="w-3 h-3" /> {post.comments?.length || 0}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-1.5">
-                  {isAdmin && (
-                    <button
-                      onClick={(e) => handleDelete(e, post.id, post.title)}
-                      className="p-1 rounded bg-[#051424] text-rose-400 hover:bg-rose-950/80"
-                      title="Delete post"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                  {cardImg && (
+                    <div className="w-full h-32 rounded-lg overflow-hidden border border-[#273647] bg-[#051424]">
+                      <img
+                        src={cardImg}
+                        alt={post.title}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
                   )}
-                  <span className="flex items-center gap-1 font-bold text-[#ffc640]">
-                    Read Brief <ArrowRight className="w-3.5 h-3.5" />
-                  </span>
-                </div>
-              </div>
-            </article>
-          ))}
-        </div>
-      )}
+
+                  <h3 className="font-serif font-bold text-lg text-[#d4e4fa] hover:text-[#ffc640] transition-colors leading-snug">
+                    {post.title}
+                  </h3>
+
+                  <p className="text-xs text-[#c6c6cd] line-clamp-2 leading-relaxed font-sans">
+                    {post.content}
+                  </p>
+
+                  <div className="flex items-center justify-between pt-2 border-t border-[#1c2b3c] text-xs font-mono text-[#ffc640]">
+                    <div className="flex items-center gap-3">
+                      <span>{post.readTime} read</span>
+                      <span className="text-[#c6c6cd]">•</span>
+                      <span className="text-rose-400 flex items-center gap-1">
+                        <Heart className="w-3 h-3" /> {post.likesCount || 0}
+                      </span>
+                      <span className="text-[#2fd9f4] flex items-center gap-1">
+                        <MessageSquare className="w-3 h-3" /> {post.comments?.length || 0}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      {isAdmin && (
+                        <>
+                          {isConfirming && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setPendingDeleteId(null);
+                              }}
+                              className="px-1.5 py-0.5 rounded bg-[#051424] text-slate-300 text-[10px]"
+                            >
+                              Cancel
+                            </button>
+                          )}
+                          <button
+                            onClick={(e) => handleDelete(e, post.id)}
+                            className={`p-1 rounded flex items-center gap-1 text-[10px] ${
+                              isConfirming
+                                ? 'bg-red-600 text-white font-bold px-2'
+                                : 'bg-[#051424] text-rose-400 hover:bg-rose-950/80'
+                            }`}
+                            title="Delete post"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            {isConfirming && <span>Confirm</span>}
+                          </button>
+                        </>
+                      )}
+                      <span className="flex items-center gap-1 font-bold text-[#ffc640]">
+                        Read Brief <ArrowRight className="w-3.5 h-3.5" />
+                      </span>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* Newsletter / Collaboration Subscription */}
@@ -417,7 +469,7 @@ export const BlogView: React.FC<BlogViewProps> = ({
         <div className="max-w-xl space-y-2">
           <div className="inline-flex items-center gap-1.5 text-xs font-mono text-[#ffc640] font-bold">
             <Mail className="w-4 h-4" />
-            <span>METALLURGICAL RESEARCH DISPATCH</span>
+            <span>METALLURGICAL RESEARCH DISPATCH ({(dbState.subscribers || []).length} SUBSCRIBERS)</span>
           </div>
           <h2 className="text-xl font-serif font-bold text-[#d4e4fa]">
             Subscribe to Monthly Lab Technical Bulletins
@@ -427,29 +479,37 @@ export const BlogView: React.FC<BlogViewProps> = ({
           </p>
         </div>
 
-        {subscribed ? (
-          <div className="p-3 rounded-lg bg-emerald-950/60 border border-emerald-500/50 text-emerald-300 font-mono text-xs flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-            <span>Subscribed successfully! Updates will be dispatched to your inbox.</span>
+        {subscribeError && (
+          <div className="p-3 rounded-lg bg-red-950/60 border border-red-500/50 text-red-200 font-mono text-xs flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+            <span>{subscribeError}</span>
           </div>
-        ) : (
-          <form onSubmit={handleSubscribe} className="flex flex-col sm:flex-row gap-2 max-w-md">
-            <input
-              type="email"
-              required
-              value={newsletterEmail}
-              onChange={(e) => setNewsletterEmail(e.target.value)}
-              placeholder="researcher@university.edu"
-              className="flex-1 px-4 py-2.5 rounded-lg bg-[#051424] border border-[#273647] text-xs font-mono text-[#d4e4fa] focus:border-[#ffc640] outline-none"
-            />
-            <button
-              type="submit"
-              className="px-5 py-2.5 rounded-lg bg-[#ffc640] hover:bg-[#e3aa00] text-[#051424] font-bold font-mono text-xs uppercase tracking-wider"
-            >
-              Subscribe
-            </button>
-          </form>
         )}
+
+        {subscribeNotice && (
+          <div className="p-3 rounded-lg bg-emerald-950/60 border border-emerald-500/50 text-emerald-300 font-mono text-xs flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>{subscribeNotice}</span>
+          </div>
+        )}
+
+        <form onSubmit={handleSubscribe} className="flex flex-col sm:flex-row gap-2 max-w-md">
+          <input
+            type="email"
+            required
+            value={newsletterEmail}
+            onChange={(e) => setNewsletterEmail(e.target.value)}
+            placeholder="researcher@university.edu"
+            className="flex-1 px-4 py-2.5 rounded-lg bg-[#051424] border border-[#273647] text-xs font-mono text-[#d4e4fa] focus:border-[#ffc640] outline-none"
+          />
+          <button
+            type="submit"
+            disabled={isSubscribing}
+            className="px-5 py-2.5 rounded-lg bg-[#ffc640] hover:bg-[#e3aa00] text-[#051424] font-bold font-mono text-xs uppercase tracking-wider disabled:opacity-60"
+          >
+            {isSubscribing ? 'Saving...' : 'Subscribe'}
+          </button>
+        </form>
       </section>
     </div>
   );

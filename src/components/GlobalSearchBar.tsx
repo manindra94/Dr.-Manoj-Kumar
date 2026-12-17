@@ -186,11 +186,12 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
   const highlightMatches = (text: string) => {
     if (!text || queryTokens.length === 0) return text;
     const escaped = queryTokens.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-    const regex = new RegExp(`(${escaped.join('|')})`, 'gi');
-    const parts = text.split(regex);
+    const splitRegex = new RegExp(`(${escaped.join('|')})`, 'gi');
+    const testRegex = new RegExp(`^(${escaped.join('|')})$`, 'i');
+    const parts = text.split(splitRegex);
 
     return parts.map((part, index) =>
-      regex.test(part) ? (
+      testRegex.test(part) ? (
         <mark
           key={index}
           className="bg-[#ffc640]/30 text-[#ffc640] px-0.5 rounded font-semibold"

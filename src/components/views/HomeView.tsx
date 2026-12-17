@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { localDB, StorageState } from '../../lib/db';
 import { useAuth } from '../../lib/AuthContext';
-import { ActiveTab } from '../../types';
+import { ActiveTab, Publication } from '../../types';
 import { EditHomeModal } from '../modals/EditHomeModal';
 
 interface HomeViewProps {
@@ -22,13 +22,15 @@ interface HomeViewProps {
   onOpenContactModal: () => void;
   onOpenEditProfileModal: () => void;
   onOpenAddPaperModal: () => void;
+  onOpenEditPaperModal?: (pub: Publication) => void;
 }
 
 export const HomeView: React.FC<HomeViewProps> = ({
   setActiveTab,
   onOpenContactModal,
   onOpenEditProfileModal,
-  onOpenAddPaperModal
+  onOpenAddPaperModal,
+  onOpenEditPaperModal
 }) => {
   const [dbState, setDbState] = useState<StorageState>(localDB.getState());
   const [showEditHomeModal, setShowEditHomeModal] = useState(false);
@@ -66,7 +68,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
       {/* Hero Sector */}
       <section className="relative rounded-2xl bg-gradient-to-b from-[#0d1c2d] to-[#122131] border border-[#1c2b3c] p-6 sm:p-8 overflow-hidden shadow-2xl">
         {/* Subtle grid background effect */}
-        <div className="absolute inset-0 bg-[linear-gradient(to_right,#1c2b3c_1px,transparent_1px),linear-gradient(to_bottom,#1c2b3c_1px,transparent_1px)] bg-[size:24px_24px] [mask-image:radial-gradient(ellipse_60%_50%_at_50%_0%,#000_70%,transparent_100%)] opacity-20 pointer-events-none" />
+        <div
+          className="absolute inset-0 bg-[size:24px_24px] [mask-image:radial-gradient(ellipse_60%_50%_at_50%_0%,#000_70%,transparent_100%)] opacity-25 pointer-events-none"
+          style={{
+            backgroundImage:
+              'linear-gradient(to right, var(--border-base) 1px, transparent 1px), linear-gradient(to bottom, var(--border-base) 1px, transparent 1px)'
+          }}
+        />
 
         <div className="relative z-10 space-y-6">
           {/* Appointment Badge & Edit Controls */}
@@ -142,7 +150,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#051424] via-transparent to-transparent opacity-60" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent opacity-70 pointer-events-none" />
                 </div>
                 <div className="pt-2 text-center">
                   <p className="font-serif font-bold text-sm text-[#d4e4fa] group-hover:text-[#ffc640] transition-colors">
@@ -275,7 +283,18 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   <span className="text-[#ffc640] font-bold">{pub.year}</span>
                   <span className="text-[#c6c6cd]">| {pub.journal}</span>
                 </div>
-                <span className="text-[#2fd9f4] bg-[#1c2b3c] px-2 py-0.5 rounded">{pub.type}</span>
+                <div className="flex items-center gap-2">
+                  {isAdmin && onOpenEditPaperModal && (
+                    <button
+                      onClick={() => onOpenEditPaperModal(pub)}
+                      className="p-1 rounded bg-[#1c2b3c] text-[#ffc640] hover:bg-[#273647] transition-colors"
+                      title="Edit publication"
+                    >
+                      <Edit3 className="w-3 h-3" />
+                    </button>
+                  )}
+                  <span className="text-[#2fd9f4] bg-[#1c2b3c] px-2 py-0.5 rounded">{pub.type}</span>
+                </div>
               </div>
 
               <h3 className="text-base font-bold font-serif text-[#d4e4fa] leading-snug">
@@ -311,7 +330,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <a href={profile.links.researchGate} target="_blank" rel="noreferrer" className="hover:underline">ResearchGate</a>
           <a href={profile.links.csirProfile} target="_blank" rel="noreferrer" className="hover:underline">CSIR-IMMT</a>
         </div>
-        <p>© 2025 {profile.name} | {profile.institution}. All Rights Reserved.</p>
+        <p>
+          © {new Date().getFullYear()}{' '}
+          {homepageContent?.copyrightText
+            ? homepageContent.copyrightText.replace(/^©\s*\d{4}\s*/i, '')
+            : `${profile.name} | ${profile.institution}. All Rights Reserved.`}
+        </p>
       </footer>
 
       {/* Edit Home Modal */}

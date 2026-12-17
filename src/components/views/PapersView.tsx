@@ -58,17 +58,17 @@ export const PapersView: React.FC<PapersViewProps> = ({
   const [requestPurpose, setRequestPurpose] = useState('');
   const [requestSubmitted, setRequestSubmitted] = useState(false);
 
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const { user, isAdmin } = useAuth();
 
   useEffect(() => {
     return localDB.subscribe(setDbState);
   }, []);
 
-  const handleDelete = async (e: React.MouseEvent, id: string, title: string) => {
+  const handleConfirmDelete = async (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
-    if (confirm(`Are you sure you want to delete publication: "${title}"?`)) {
-      await localDB.deletePublication(id);
-    }
+    setPendingDeleteId(null);
+    await localDB.deletePublication(id);
   };
 
   const handleSaveNote = async () => {
@@ -245,13 +245,36 @@ export const PapersView: React.FC<PapersViewProps> = ({
                       </button>
 
                       {/* Delete Button */}
-                      <button
-                        onClick={(e) => handleDelete(e, pub.id, pub.title)}
-                        className="p-1.5 rounded bg-[#1c2b3c] text-rose-400 hover:bg-rose-950/40 transition-colors"
-                        title="Delete publication"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {pendingDeleteId === pub.id ? (
+                        <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            onClick={(e) => handleConfirmDelete(e, pub.id)}
+                            className="px-2 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-bold"
+                          >
+                            Confirm
+                          </button>
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPendingDeleteId(null);
+                            }}
+                            className="px-2 py-1 rounded bg-[#1c2b3c] text-slate-300 hover:text-white text-[10px]"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPendingDeleteId(pub.id);
+                          }}
+                          className="p-1.5 rounded bg-[#1c2b3c] text-rose-400 hover:bg-rose-950/40 transition-colors"
+                          title="Delete publication"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </>
                   )}
 
@@ -574,7 +597,7 @@ export const PapersView: React.FC<PapersViewProps> = ({
       </section>
 
       <footer className="pt-6 border-t border-[#1c2b3c] text-center font-mono text-xs text-[#c6c6cd]">
-        © 2025 Metallurgy & AM Research Lab | CSIR-IMMT.
+        © {new Date().getFullYear()} {dbState.homepageContent?.copyrightText || 'Metallurgy & AM Research Lab | CSIR-IMMT.'}
       </footer>
     </div>
   );

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, Bell, Lock, Plus, CheckCircle2, AlertTriangle, Clock } from 'lucide-react';
+import { X, Bell, Lock, Plus, Trash2 } from 'lucide-react';
 import { localDB, StorageState } from '../../lib/db';
 import { notificationsEngine } from '../../lib/notifications';
 
@@ -120,7 +120,7 @@ export const TaskReminderModal: React.FC<TaskReminderModalProps> = ({ isOpen, on
 
           <div className="p-3 rounded-lg bg-[#051424] border border-[#273647] text-[11px] text-[#2fd9f4] flex items-center gap-2">
             <Lock className="w-4 h-4 shrink-0" />
-            <span>Encrypted using AES-256-GCM before saving to client offline database.</span>
+            <span>Encrypted using AES-256-GCM before saving to SQLite database &amp; cloud sync.</span>
           </div>
 
           <button
@@ -150,9 +150,22 @@ export const TaskReminderModal: React.FC<TaskReminderModalProps> = ({ isOpen, on
                   <div className="font-bold text-[#ffc640]">{task.title}</div>
                   <div className="text-[10px] text-slate-400">{task.category} • {task.dueTime}</div>
                 </div>
-                <span className="text-[10px] uppercase font-bold text-[#2fd9f4]">
-                  {task.completed ? 'DONE' : task.priority}
-                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-[10px] uppercase font-bold text-[#2fd9f4]">
+                    {task.completed ? 'DONE' : task.priority}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      localDB.deleteTask(task.id);
+                    }}
+                    className="p-1 rounded text-rose-400 hover:bg-rose-950/50"
+                    title="Delete task"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </div>
               </div>
             ))}
           </div>

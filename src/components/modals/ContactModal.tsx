@@ -17,34 +17,42 @@ export const ContactModal: React.FC<ContactModalProps> = ({ isOpen, onClose }) =
   });
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
+    setErrorMsg(null);
 
-    await localDB.saveContactMessage({
-      name: formData.name,
-      email: formData.email,
-      subject: formData.subject,
-      message: formData.organization ? `[Organization: ${formData.organization}]\n\n${formData.message}` : formData.message,
-      senderRole: formData.organization || 'Inquirer'
-    });
-
-    setSubmitting(false);
-    setSubmitted(true);
-    setTimeout(() => {
-      setSubmitted(false);
-      setFormData({
-        name: '',
-        email: '',
-        organization: '',
-        subject: 'Industrial R&D Collaboration',
-        message: ''
+    try {
+      await localDB.saveContactMessage({
+        name: formData.name,
+        email: formData.email,
+        organization: formData.organization,
+        subject: formData.subject,
+        message: formData.message,
+        senderRole: formData.organization || 'Inquirer'
       });
-      onClose();
-    }, 2000);
+
+      setSubmitted(true);
+      setTimeout(() => {
+        setSubmitted(false);
+        setFormData({
+          name: '',
+          email: '',
+          organization: '',
+          subject: 'Industrial R&D Collaboration',
+          message: ''
+        });
+        onClose();
+      }, 2000);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Unable to submit inquiry. Please verify fields and retry.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -64,16 +72,22 @@ export const ContactModal: React.FC<ContactModalProps> = ({ isOpen, onClose }) =
           </div>
           <h2 className="text-2xl font-bold font-serif text-[#d4e4fa]">Contact Dr. Manoj Kumar</h2>
           <p className="text-xs text-[#c6c6cd]">
-            Direct research inquiries, industrial consultancy, Ph.D. supervision, or lab access requests. Messages are saved in Firebase Firestore.
+            Direct research inquiries, industrial consultancy, Ph.D. supervision, or lab access requests. Saved directly to the portal database &amp; cloud sync.
           </p>
         </div>
+
+        {errorMsg && (
+          <div className="p-3 rounded-lg bg-rose-950/60 border border-rose-500/40 text-rose-300 font-mono text-xs">
+            {errorMsg}
+          </div>
+        )}
 
         {submitted ? (
           <div className="p-6 rounded-xl bg-emerald-950/80 border border-emerald-500 text-center space-y-2">
             <CheckCircle2 className="w-8 h-8 text-emerald-400 mx-auto animate-bounce" />
             <h3 className="font-serif font-bold text-lg text-emerald-300">Message Transmitted</h3>
             <p className="text-xs font-mono text-emerald-400">
-              Your inquiry has been stored securely in Firebase Firestore. Dr. Manoj Kumar and lab administrators will review shortly.
+              Your inquiry has been stored in SQLite and synchronized to cloud records. Dr. Manoj Kumar and lab administrators will review shortly.
             </p>
           </div>
         ) : (
@@ -148,7 +162,7 @@ export const ContactModal: React.FC<ContactModalProps> = ({ isOpen, onClose }) =
               className="w-full py-3 rounded-lg bg-[#ffc640] hover:bg-[#e3aa00] text-[#051424] font-bold text-xs uppercase font-mono tracking-wider transition-all flex items-center justify-center gap-2 shadow-lg disabled:opacity-50"
             >
               <Send className="w-4 h-4" />
-              <span>{submitting ? 'TRANSMITTING TO FIRESTORE...' : 'Send Research Inquiry'}</span>
+              <span>{submitting ? 'SAVING TO DATABASE...' : 'Send Research Inquiry'}</span>
             </button>
           </form>
         )}

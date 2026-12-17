@@ -40,6 +40,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
   const [noteItem, setNoteItem] = useState<GalleryItem | null>(null);
   const [galleryNote, setGalleryNote] = useState('');
 
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const { user, isAdmin } = useAuth();
 
   useEffect(() => {
@@ -58,13 +59,12 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
     return localDB.subscribe(setDbState);
   }, []);
 
-  const handleDelete = async (e: React.MouseEvent, id: string, title: string) => {
+  const handleConfirmDelete = async (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
-    if (confirm(`Are you sure you want to delete gallery item: "${title}"?`)) {
-      await localDB.deleteGalleryItem(id);
-      if (selectedImage?.id === id) {
-        setSelectedImage(null);
-      }
+    setPendingDeleteId(null);
+    await localDB.deleteGalleryItem(id);
+    if (selectedImage?.id === id) {
+      setSelectedImage(null);
     }
   };
 
@@ -220,37 +220,65 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#051424] via-transparent to-transparent opacity-80" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent opacity-80 pointer-events-none" />
                   
-                  <div className="absolute top-2 right-2 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                    {isAdmin && onOpenEditGalleryModal && (
+                  <div className={`absolute top-2 right-2 flex items-center gap-1.5 transition-opacity ${pendingDeleteId === item.id ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
+                    {isAdmin && onOpenEditGalleryModal && pendingDeleteId !== item.id && (
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
                           onOpenEditGalleryModal(item);
                         }}
-                        className="p-1.5 rounded-lg bg-[#051424]/90 text-[#ffc640] hover:bg-[#1c2b3c]"
+                        data-photo-overlay="true"
+                        className="p-1.5 rounded-lg border"
                         title="Edit figure"
                       >
-                        <Edit3 className="w-3.5 h-3.5" />
+                        <Edit3 className="w-3.5 h-3.5 text-[#ffc640]" data-photo-text="true" />
                       </button>
                     )}
                     {isAdmin && (
-                      <button
-                        onClick={(e) => handleDelete(e, item.id, item.title)}
-                        className="p-1.5 rounded-lg bg-[#051424]/90 text-rose-400 hover:bg-rose-950/80"
-                        title="Delete figure"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      pendingDeleteId === item.id ? (
+                        <div className="flex items-center gap-1 bg-black/90 px-1.5 py-1 rounded-lg border border-rose-500/60" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            onClick={(e) => handleConfirmDelete(e, item.id)}
+                            className="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-bold"
+                          >
+                            Delete
+                          </button>
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPendingDeleteId(null);
+                            }}
+                            className="px-2 py-0.5 rounded bg-slate-800 text-white text-[10px]"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPendingDeleteId(item.id);
+                          }}
+                          data-photo-overlay="true"
+                          className="p-1.5 rounded-lg border"
+                          title="Delete figure"
+                        >
+                          <Trash2 className="w-3.5 h-3.5 text-rose-400" />
+                        </button>
+                      )
                     )}
-                    <div className="p-1.5 rounded-lg bg-[#051424]/90 text-[#d4e4fa]">
-                      <Maximize2 className="w-3.5 h-3.5 text-[#2fd9f4]" />
+                    <div data-photo-overlay="true" className="p-1.5 rounded-lg border">
+                      <Maximize2 className="w-3.5 h-3.5 text-[#2fd9f4]" data-photo-text="true" />
                     </div>
                   </div>
 
                   {item.figureNo && (
-                    <span className="absolute top-2 left-2 px-2 py-0.5 rounded bg-[#051424]/90 text-[#ffc640] font-mono text-[10px] font-bold border border-[#273647]">
+                    <span
+                      data-photo-overlay="true"
+                      className="absolute top-2 left-2 px-2 py-0.5 rounded font-mono text-[10px] font-bold border"
+                    >
                       {item.figureNo}
                     </span>
                   )}

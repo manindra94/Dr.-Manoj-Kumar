@@ -8,7 +8,14 @@ import {
   TechnicalVertical,
   TaskReminder,
   SystemSettings,
-  TelemetryLog
+  TelemetryLog,
+  AnalyticsData,
+  ContactMessage,
+  NewsletterSubscriber,
+  ResearcherSubmission,
+  ActiveSession,
+  UserProfile,
+  HomepageContent
 } from '../types';
 import {
   MANOJ_KUMAR_PROFILE,
@@ -20,17 +27,22 @@ import {
   MOCK_AWARDS,
   MOCK_TECHNICAL_VERTICALS,
   MOCK_TASK_REMINDERS,
+  MOCK_ACTIVE_SESSIONS,
   DEFAULT_SETTINGS,
-  MOCK_TELEMETRY
+  MOCK_TELEMETRY,
+  DEFAULT_ANALYTICS,
+  MOCK_MESSAGES,
+  MOCK_SUBSCRIBERS,
+  MOCK_SUBMISSIONS
 } from '../data/mockData';
-import { firebaseService, AnalyticsData, DEFAULT_ANALYTICS, ContactMessage } from './firebaseService';
+import { firebaseService } from './firebaseService';
 import { supabaseService } from './supabaseService';
 import { SUPABASE_PROJECT_ID } from './supabase';
-import { portfolioApi } from './api';
+import { portfolioApi, ApiHealthResponse } from './api';
 
 const DB_PREFIX = 'immmt_db_v1_';
 
-export type UserProfile = typeof MANOJ_KUMAR_PROFILE;
+export type { UserProfile };
 
 export interface StorageState {
   isOnline: boolean;
@@ -41,12 +53,10 @@ export interface StorageState {
   firebaseConnected: boolean;
   supabaseConnected: boolean;
   supabaseProjectId: string;
+  sqliteConnected: boolean;
+  apiHealth: ApiHealthResponse | null;
   profile: UserProfile;
-  homepageContent: {
-    heroTagline: string;
-    heroDescription: string;
-    announcement: string;
-  };
+  homepageContent: HomepageContent;
   publications: Publication[];
   blogPosts: BlogPost[];
   gallery: GalleryItem[];
@@ -55,25 +65,42 @@ export interface StorageState {
   awards: AwardItem[];
   technicalVerticals: TechnicalVertical[];
   tasks: TaskReminder[];
+  sessions: ActiveSession[];
   settings: SystemSettings;
   telemetry: TelemetryLog[];
   analytics: AnalyticsData;
   messages: ContactMessage[];
+  subscribers: NewsletterSubscriber[];
+  submissions: ResearcherSubmission[];
 }
 
 export class LocalDatabaseEngine {
   private listeners: Set<(state: StorageState) => void> = new Set();
   private state: StorageState;
-  private unsubscribers: (() => void)[] = [];
+  private adminUnsubscribers: (() => void)[] = [];
+  private isVerifiedAdminActive = false;
 
   constructor() {
-    const savedProfile = this.getItem<UserProfile>('profile', MANOJ_KUMAR_PROFILE);
-    if (savedProfile) {
-      if (!savedProfile.avatarUrl || savedProfile.avatarUrl.includes('unsplash') || savedProfile.avatarUrl.includes('placeholder') || !savedProfile.avatarUrl.includes('1786374179949')) {
-        savedProfile.avatarUrl = MANOJ_KUMAR_PROFILE.avatarUrl;
-        this.setItem('profile', savedProfile);
-      }
+    const rawSavedProfile = this.getItem<UserProfile>('profile', MANOJ_KUMAR_PROFILE);
+    const savedProfile: UserProfile = {
+      ...MANOJ_KUMAR_PROFILE,
+      ...rawSavedProfile,
+      stats: { ...MANOJ_KUMAR_PROFILE.stats, ...(rawSavedProfile?.stats || {}) },
+      links: { ...MANOJ_KUMAR_PROFILE.links, ...(rawSavedProfile?.links || {}) },
+      contact: { ...MANOJ_KUMAR_PROFILE.contact, ...(rawSavedProfile?.contact || {}) },
+      affiliations: Array.isArray(rawSavedProfile?.affiliations) && rawSavedProfile.affiliations.length > 0
+        ? rawSavedProfile.affiliations
+        : MANOJ_KUMAR_PROFILE.affiliations,
+      researchExpertise: Array.isArray(rawSavedProfile?.researchExpertise) && rawSavedProfile.researchExpertise.length > 0
+        ? rawSavedProfile.researchExpertise
+        : MANOJ_KUMAR_PROFILE.researchExpertise
+    };
+
+    if (!savedProfile.avatarUrl || savedProfile.avatarUrl.includes('unsplash') || savedProfile.avatarUrl.includes('placeholder') || !savedProfile.avatarUrl.includes('1786374179949')) {
+      savedProfile.avatarUrl = MANOJ_KUMAR_PROFILE.avatarUrl;
+      this.setItem('profile', savedProfile);
     }
+
     const savedPublications = this.getItem<Publication[]>('publications', MOCK_PUBLICATIONS);
     const savedBlogPosts = this.getItem<BlogPost[]>('blogPosts', MOCK_BLOG_POSTS);
     const savedGallery = this.getItem<GalleryItem[]>('gallery', MOCK_GALLERY);
@@ -82,25 +109,42 @@ export class LocalDatabaseEngine {
     const savedAwards = this.getItem<AwardItem[]>('awards', MOCK_AWARDS);
     const savedVerticals = this.getItem<TechnicalVertical[]>('technicalVerticals', MOCK_TECHNICAL_VERTICALS);
     const savedTasks = this.getItem<TaskReminder[]>('tasks', MOCK_TASK_REMINDERS);
-    const savedSettings = this.getItem<SystemSettings>('settings', DEFAULT_SETTINGS);
+    const savedSessions = this.getItem<ActiveSession[]>('sessions', MOCK_ACTIVE_SESSIONS);
+    const savedSettings = { ...DEFAULT_SETTINGS, ...this.getItem<SystemSettings>('settings', DEFAULT_SETTINGS) };
     const savedTelemetry = this.getItem<TelemetryLog[]>('telemetry', MOCK_TELEMETRY);
-    const savedAnalytics = this.getItem<AnalyticsData>('analytics', DEFAULT_ANALYTICS);
+    const rawSavedAnalytics = this.getItem<AnalyticsData>('analytics', DEFAULT_ANALYTICS);
+    const savedAnalytics: AnalyticsData = {
+      ...DEFAULT_ANALYTICS,
+      ...rawSavedAnalytics,
+      annualOutputs: { ...DEFAULT_ANALYTICS.annualOutputs, ...(rawSavedAnalytics?.annualOutputs || {}) },
+      monthlyViews: Array.isArray(rawSavedAnalytics?.monthlyViews) ? rawSavedAnalytics.monthlyViews : DEFAULT_ANALYTICS.monthlyViews,
+      citationTrends: Array.isArray(rawSavedAnalytics?.citationTrends) ? rawSavedAnalytics.citationTrends : DEFAULT_ANALYTICS.citationTrends,
+      thermalLoad: Array.isArray(rawSavedAnalytics?.thermalLoad) ? rawSavedAnalytics.thermalLoad : DEFAULT_ANALYTICS.thermalLoad,
+      domainDistribution: Array.isArray(rawSavedAnalytics?.domainDistribution) ? rawSavedAnalytics.domainDistribution : DEFAULT_ANALYTICS.domainDistribution
+    };
+    const savedMessages = this.getItem<ContactMessage[]>('messages', MOCK_MESSAGES);
+    const savedSubscribers = this.getItem<NewsletterSubscriber[]>('subscribers', MOCK_SUBSCRIBERS);
+    const savedSubmissions = this.getItem<ResearcherSubmission[]>('submissions', MOCK_SUBMISSIONS);
+    const savedHomepage = this.getItem<HomepageContent>('homepageContent', {
+      heroTagline: savedProfile.heroTagline || MANOJ_KUMAR_PROFILE.heroTagline,
+      heroDescription: savedProfile.heroDescription || MANOJ_KUMAR_PROFILE.heroDescription,
+      announcement: 'CSIR-IMMT Advanced Materials & Laser Cladding Facility: Open for Academic & Industrial Collaborations',
+      copyrightText: 'CSIR-IMMT Laboratory Portfolio. All rights reserved.'
+    });
 
     this.state = {
       isOnline: typeof navigator !== 'undefined' && navigator.onLine !== undefined ? navigator.onLine : true,
       isSyncing: false,
       lastSyncedAt: new Date().toISOString(),
       pendingSyncCount: 0,
-      encryptedVaultKey: 'AES-256-GCM:FIRESTORE_SUPABASE_ACTIVE',
+      encryptedVaultKey: 'SQLITE_REST_API_AND_FIRESTORE_ACTIVE',
       firebaseConnected: true,
       supabaseConnected: true,
       supabaseProjectId: SUPABASE_PROJECT_ID,
+      sqliteConnected: false,
+      apiHealth: null,
       profile: savedProfile,
-      homepageContent: {
-        heroTagline: savedProfile.heroTagline || MANOJ_KUMAR_PROFILE.heroTagline,
-        heroDescription: savedProfile.heroDescription || MANOJ_KUMAR_PROFILE.heroDescription,
-        announcement: "CSIR-IMMT Advanced Materials & Laser Cladding Facility: Open for Academic & Industrial Collaborations"
-      },
+      homepageContent: savedHomepage,
       publications: savedPublications,
       blogPosts: savedBlogPosts,
       gallery: savedGallery,
@@ -109,10 +153,13 @@ export class LocalDatabaseEngine {
       awards: savedAwards,
       technicalVerticals: savedVerticals,
       tasks: savedTasks,
+      sessions: savedSessions,
       settings: savedSettings,
       telemetry: savedTelemetry,
       analytics: savedAnalytics,
-      messages: []
+      messages: savedMessages,
+      subscribers: savedSubscribers,
+      submissions: savedSubmissions
     };
 
     if (typeof window !== 'undefined') {
@@ -120,155 +167,242 @@ export class LocalDatabaseEngine {
       window.addEventListener('offline', () => this.handleNetworkChange(false));
     }
 
-    // Initialize real-time listeners with Firebase Firestore
-    this.initFirestoreSubscriptions();
-
-    // Initialize sync and data hydration from Supabase backend
+    this.initFirestorePublicSubscriptions();
     this.initSupabaseSync();
-
-    // Initialize sync and data hydration from Express REST Backend API
     this.initBackendApiSync();
   }
 
-  private async initBackendApiSync() {
+  public setAdminAuthState(isVerifiedAdmin: boolean) {
+    if (this.isVerifiedAdminActive === isVerifiedAdmin) return;
+    this.isVerifiedAdminActive = isVerifiedAdmin;
+
+    this.adminUnsubscribers.forEach((u) => u());
+    this.adminUnsubscribers = [];
+
+    if (!isVerifiedAdmin) return;
+
     try {
-      const data = await portfolioApi.getBootstrap();
+      this.adminUnsubscribers.push(
+        firebaseService.subscribeMessages((remoteMsgs) => {
+          if (remoteMsgs && remoteMsgs.length > 0) {
+            this.state.messages = remoteMsgs;
+            this.setItem('messages', remoteMsgs);
+            this.notify();
+          }
+        }),
+        firebaseService.subscribeSubscribers((remoteSubs) => {
+          if (remoteSubs && remoteSubs.length > 0) {
+            this.state.subscribers = remoteSubs;
+            this.setItem('subscribers', remoteSubs);
+            this.notify();
+          }
+        }),
+        firebaseService.subscribeSubmissions((remoteSubmissions) => {
+          if (remoteSubmissions && remoteSubmissions.length > 0) {
+            this.state.submissions = remoteSubmissions;
+            this.setItem('submissions', remoteSubmissions);
+            this.notify();
+          }
+        }),
+        firebaseService.subscribeTasks((remoteTasks) => {
+          if (remoteTasks && remoteTasks.length > 0) {
+            this.state.tasks = remoteTasks;
+            this.setItem('tasks', remoteTasks);
+            this.notify();
+          }
+        }),
+        firebaseService.subscribeSessions((remoteSessions) => {
+          if (remoteSessions && remoteSessions.length > 0) {
+            this.state.sessions = remoteSessions;
+            this.setItem('sessions', remoteSessions);
+            this.notify();
+          }
+        })
+      );
+    } catch (err) {
+      console.warn('Admin Firestore listeners setup notice:', err);
+    }
+  }
+
+  public async refreshHealth() {
+    try {
+      const health = await portfolioApi.checkHealth();
+      this.state.apiHealth = health;
+      this.state.sqliteConnected = health.status === 'ok';
+      this.notify();
+      return health;
+    } catch {
+      this.state.sqliteConnected = false;
+      this.notify();
+      return null;
+    }
+  }
+
+  public async initBackendApiSync() {
+    try {
+      const [data, health] = await Promise.all([
+        portfolioApi.getBootstrap(),
+        portfolioApi.checkHealth().catch(() => null)
+      ]);
+
+      if (health) {
+        this.state.apiHealth = health;
+        this.state.sqliteConnected = health.status === 'ok';
+      }
+
       if (data) {
-        let hasChanges = false;
         if (data.profile) {
-          this.state.profile = { ...this.state.profile, ...data.profile };
+          this.state.profile = {
+            ...this.state.profile,
+            ...data.profile,
+            stats: { ...this.state.profile.stats, ...(data.profile.stats || {}) },
+            links: { ...this.state.profile.links, ...(data.profile.links || {}) },
+            contact: { ...this.state.profile.contact, ...(data.profile.contact || {}) }
+          };
           this.setItem('profile', this.state.profile);
-          hasChanges = true;
         }
         if (data.homepageContent) {
           this.state.homepageContent = {
             heroTagline: data.homepageContent.heroTagline || this.state.homepageContent.heroTagline,
             heroDescription: data.homepageContent.heroDescription || this.state.homepageContent.heroDescription,
-            announcement: data.homepageContent.announcement || this.state.homepageContent.announcement
+            announcement: data.homepageContent.announcement || this.state.homepageContent.announcement,
+            copyrightText: data.homepageContent.copyrightText || this.state.homepageContent.copyrightText
           };
-          hasChanges = true;
+          this.setItem('homepageContent', this.state.homepageContent);
         }
-        if (data.technicalVerticals && data.technicalVerticals.length > 0) {
+        if (Array.isArray(data.technicalVerticals) && data.technicalVerticals.length > 0) {
           this.state.technicalVerticals = data.technicalVerticals;
           this.setItem('technicalVerticals', data.technicalVerticals);
-          hasChanges = true;
         }
-        if (data.publications && data.publications.length > 0) {
+        if (Array.isArray(data.publications)) {
           this.state.publications = data.publications;
           this.setItem('publications', data.publications);
-          hasChanges = true;
         }
-        if (data.blogPosts && data.blogPosts.length > 0) {
+        if (Array.isArray(data.blogPosts)) {
           this.state.blogPosts = data.blogPosts;
           this.setItem('blogPosts', data.blogPosts);
-          hasChanges = true;
         }
-        if (data.gallery && data.gallery.length > 0) {
+        if (Array.isArray(data.gallery)) {
           this.state.gallery = data.gallery;
           this.setItem('gallery', data.gallery);
-          hasChanges = true;
         }
-        if (data.careerJourney && data.careerJourney.length > 0) {
+        if (Array.isArray(data.careerJourney)) {
           this.state.careerJourney = data.careerJourney;
           this.setItem('careerJourney', data.careerJourney);
-          hasChanges = true;
         }
-        if (data.academicFoundation && data.academicFoundation.length > 0) {
+        if (Array.isArray(data.academicFoundation)) {
           this.state.academicFoundation = data.academicFoundation;
           this.setItem('academicFoundation', data.academicFoundation);
-          hasChanges = true;
         }
-        if (data.awards && data.awards.length > 0) {
+        if (Array.isArray(data.awards)) {
           this.state.awards = data.awards;
           this.setItem('awards', data.awards);
-          hasChanges = true;
         }
-        if (data.tasks && data.tasks.length > 0) {
+        if (Array.isArray(data.tasks)) {
           this.state.tasks = data.tasks;
           this.setItem('tasks', data.tasks);
-          hasChanges = true;
+        }
+        if (Array.isArray(data.sessions)) {
+          this.state.sessions = data.sessions;
+          this.setItem('sessions', data.sessions);
         }
         if (data.settings) {
-          this.state.settings = { ...this.state.settings, ...data.settings };
-          this.setItem('settings', this.state.settings);
-          hasChanges = true;
+          const hasLocalOverride =
+            typeof localStorage !== 'undefined' && localStorage.getItem(DB_PREFIX + 'settings_custom') === 'true';
+          if (!hasLocalOverride) {
+            this.state.settings = { ...this.state.settings, ...data.settings };
+            this.setItem('settings', this.state.settings);
+          }
         }
         if (data.analytics) {
-          this.state.analytics = { ...this.state.analytics, ...data.analytics };
+          this.state.analytics = { ...DEFAULT_ANALYTICS, ...data.analytics };
           this.setItem('analytics', this.state.analytics);
-          hasChanges = true;
         }
-        if (data.messages && data.messages.length > 0) {
+        if (Array.isArray(data.messages)) {
           this.state.messages = data.messages;
-          hasChanges = true;
+          this.setItem('messages', data.messages);
         }
-        if (data.telemetry && data.telemetry.length > 0) {
+        if (Array.isArray(data.subscribers)) {
+          this.state.subscribers = data.subscribers;
+          this.setItem('subscribers', data.subscribers);
+        }
+        if (Array.isArray(data.submissions)) {
+          this.state.submissions = data.submissions;
+          this.setItem('submissions', data.submissions);
+        }
+        if (Array.isArray(data.telemetry) && data.telemetry.length > 0) {
           this.state.telemetry = data.telemetry;
           this.setItem('telemetry', data.telemetry);
-          hasChanges = true;
         }
 
-        if (hasChanges) {
-          this.addTelemetry('Connected to Express REST Backend API: all scientific datasets hydrated', 'sync', 'success');
-          this.notify();
-        }
+        this.state.sqliteConnected = true;
+        this.state.lastSyncedAt = new Date().toISOString();
+        this.notify();
       }
     } catch (err) {
-      console.warn('Backend REST API bootstrap notice (using local cache or server initializing):', err);
+      this.state.sqliteConnected = false;
+      console.warn('Backend REST API bootstrap notice (using local cache):', err);
     }
   }
 
   private async initSupabaseSync() {
     try {
-      // 1. Fetch remote records from Supabase tables
-      const [remotePubs, remoteBlogs, remoteGallery, remoteInquiries] = await Promise.all([
+      const [remotePubs, remoteBlogs, remoteGallery, remoteInquiries, remoteSubmissions] = await Promise.all([
         supabaseService.fetchPublications().catch(() => []),
         supabaseService.fetchBlogPosts().catch(() => []),
         supabaseService.fetchGallery().catch(() => []),
-        supabaseService.fetchInquiries().catch(() => [])
+        supabaseService.fetchInquiries().catch(() => []),
+        supabaseService.fetchResearcherSubmissions().catch(() => [])
       ]);
 
       let changed = false;
 
-      // Hydrate or merge Publications from Supabase
-      if (remotePubs && remotePubs.length > 0) {
+      if (remotePubs.length > 0) {
         const existingIds = new Set(this.state.publications.map((p) => p.id));
-        const newFromSupabase = remotePubs.filter((p) => !existingIds.has(p.id));
-        if (newFromSupabase.length > 0) {
-          this.state.publications = [...this.state.publications, ...newFromSupabase];
+        const extra = remotePubs.filter((p) => !existingIds.has(p.id));
+        if (extra.length > 0) {
+          this.state.publications = [...this.state.publications, ...extra];
           this.setItem('publications', this.state.publications);
           changed = true;
         }
       }
 
-      // Hydrate or merge Blog Posts from Supabase
-      if (remoteBlogs && remoteBlogs.length > 0) {
+      if (remoteBlogs.length > 0) {
         const existingBlogIds = new Set(this.state.blogPosts.map((b) => b.id));
-        const newBlogsFromSupabase = remoteBlogs.filter((b) => !existingBlogIds.has(b.id));
-        if (newBlogsFromSupabase.length > 0) {
-          this.state.blogPosts = [...this.state.blogPosts, ...newBlogsFromSupabase];
+        const extra = remoteBlogs.filter((b) => !existingBlogIds.has(b.id));
+        if (extra.length > 0) {
+          this.state.blogPosts = [...this.state.blogPosts, ...extra];
           this.setItem('blogPosts', this.state.blogPosts);
           changed = true;
         }
       }
 
-      // Hydrate or merge Gallery Items from Supabase
-      if (remoteGallery && remoteGallery.length > 0) {
-        const existingGalleryIds = new Set(this.state.gallery.map((g) => g.id));
-        const newGalleryFromSupabase = remoteGallery.filter((g) => !existingGalleryIds.has(g.id));
-        if (newGalleryFromSupabase.length > 0) {
-          this.state.gallery = [...this.state.gallery, ...newGalleryFromSupabase];
+      if (remoteGallery.length > 0) {
+        const existingGalIds = new Set(this.state.gallery.map((g) => g.id));
+        const extra = remoteGallery.filter((g) => !existingGalIds.has(g.id));
+        if (extra.length > 0) {
+          this.state.gallery = [...this.state.gallery, ...extra];
           this.setItem('gallery', this.state.gallery);
           changed = true;
         }
       }
 
-      // Hydrate Inquiries from Supabase
-      if (remoteInquiries && remoteInquiries.length > 0) {
+      if (remoteInquiries.length > 0) {
         const existingMsgIds = new Set(this.state.messages.map((m) => m.id));
-        const newMsgs = remoteInquiries.filter((m) => !existingMsgIds.has(m.id));
-        if (newMsgs.length > 0) {
-          this.state.messages = [...newMsgs, ...this.state.messages];
+        const extra = remoteInquiries.filter((m) => !existingMsgIds.has(m.id));
+        if (extra.length > 0) {
+          this.state.messages = [...extra, ...this.state.messages];
+          this.setItem('messages', this.state.messages);
+          changed = true;
+        }
+      }
+
+      if (remoteSubmissions.length > 0) {
+        const existingSubIds = new Set(this.state.submissions.map((s) => s.id));
+        const extra = remoteSubmissions.filter((s) => !existingSubIds.has(s.id));
+        if (extra.length > 0) {
+          this.state.submissions = [...extra, ...this.state.submissions];
+          this.setItem('submissions', this.state.submissions);
           changed = true;
         }
       }
@@ -281,126 +415,80 @@ export class LocalDatabaseEngine {
     }
   }
 
-  private initFirestoreSubscriptions() {
+  private async initFirestorePublicSubscriptions() {
     try {
-      // 1. Profile Listener
-      const u1 = firebaseService.subscribeProfile((remoteProfile) => {
-        if (remoteProfile) {
-          this.state.profile = { ...this.state.profile, ...remoteProfile };
-          this.setItem('profile', this.state.profile);
-          this.notify();
-        }
-      });
-      this.unsubscribers.push(u1);
+      const remote = await firebaseService.fetchPublicSnapshot();
+      let changed = false;
 
-      // 2. Homepage Content Listener
-      const u2 = firebaseService.subscribeHomePage((remoteHome) => {
-        if (remoteHome) {
-          this.state.homepageContent = {
-            heroTagline: remoteHome.heroTagline || this.state.homepageContent.heroTagline,
-            heroDescription: remoteHome.heroDescription || this.state.homepageContent.heroDescription,
-            announcement: remoteHome.announcement || this.state.homepageContent.announcement
-          };
-          if (remoteHome.featuredVerticals && remoteHome.featuredVerticals.length > 0) {
-            this.state.technicalVerticals = remoteHome.featuredVerticals;
-          }
-          this.notify();
+      if (remote.profile) {
+        this.state.profile = { ...this.state.profile, ...remote.profile };
+        this.setItem('profile', this.state.profile);
+        changed = true;
+      }
+      if (remote.homepage) {
+        this.state.homepageContent = {
+          heroTagline: remote.homepage.heroTagline || this.state.homepageContent.heroTagline,
+          heroDescription: remote.homepage.heroDescription || this.state.homepageContent.heroDescription,
+          announcement: remote.homepage.announcement || this.state.homepageContent.announcement,
+          copyrightText: remote.homepage.copyrightText || this.state.homepageContent.copyrightText
+        };
+        if (remote.homepage.featuredVerticals && remote.homepage.featuredVerticals.length > 0) {
+          this.state.technicalVerticals = remote.homepage.featuredVerticals;
         }
-      });
-      this.unsubscribers.push(u2);
-
-      // 3. Publications Listener
-      const u3 = firebaseService.subscribePublications((remotePubs) => {
-        if (remotePubs && remotePubs.length > 0) {
-          this.state.publications = remotePubs;
-          this.setItem('publications', remotePubs);
-          this.notify();
-        }
-      });
-      this.unsubscribers.push(u3);
-
-      // 4. Blog Posts Listener
-      const u4 = firebaseService.subscribeBlogPosts((remotePosts) => {
-        if (remotePosts && remotePosts.length > 0) {
-          this.state.blogPosts = remotePosts;
-          this.setItem('blogPosts', remotePosts);
-          this.notify();
-        }
-      });
-      this.unsubscribers.push(u4);
-
-      // 5. Gallery Listener
-      const u5 = firebaseService.subscribeGallery((remoteGallery) => {
-        if (remoteGallery && remoteGallery.length > 0) {
-          this.state.gallery = remoteGallery;
-          this.setItem('gallery', remoteGallery);
-          this.notify();
-        }
-      });
-      this.unsubscribers.push(u5);
-
-      // 6. Career Milestones Listener
-      const u6 = firebaseService.subscribeCareer((remoteCareer) => {
-        if (remoteCareer && remoteCareer.length > 0) {
-          this.state.careerJourney = remoteCareer;
-          this.setItem('careerJourney', remoteCareer);
-          this.notify();
-        }
-      });
-      this.unsubscribers.push(u6);
-
-      // 7. Academic Foundation Listener
-      const u7 = firebaseService.subscribeAcademic((remoteAcademic) => {
-        if (remoteAcademic && remoteAcademic.length > 0) {
-          this.state.academicFoundation = remoteAcademic;
-          this.setItem('academicFoundation', remoteAcademic);
-          this.notify();
-        }
-      });
-      this.unsubscribers.push(u7);
-
-      // 8. Awards Listener
-      const u8 = firebaseService.subscribeAwards((remoteAwards) => {
-        if (remoteAwards && remoteAwards.length > 0) {
-          this.state.awards = remoteAwards;
-          this.setItem('awards', remoteAwards);
-          this.notify();
-        }
-      });
-      this.unsubscribers.push(u8);
-
-      // 9. Analytics Listener
-      const u9 = firebaseService.subscribeAnalytics((remoteAnalytics) => {
-        if (remoteAnalytics) {
-          this.state.analytics = remoteAnalytics;
-          this.setItem('analytics', remoteAnalytics);
-          this.notify();
-        }
-      });
-      this.unsubscribers.push(u9);
-
-      // 10. Settings Listener
-      const u10 = firebaseService.subscribeSettings((remoteSettings) => {
-        if (remoteSettings) {
-          this.state.settings = { ...this.state.settings, ...remoteSettings };
+        this.setItem('homepageContent', this.state.homepageContent);
+        changed = true;
+      }
+      if (remote.publications && remote.publications.length > 0) {
+        this.state.publications = remote.publications;
+        this.setItem('publications', remote.publications);
+        changed = true;
+      }
+      if (remote.blogPosts && remote.blogPosts.length > 0) {
+        this.state.blogPosts = remote.blogPosts;
+        this.setItem('blogPosts', remote.blogPosts);
+        changed = true;
+      }
+      if (remote.gallery && remote.gallery.length > 0) {
+        this.state.gallery = remote.gallery;
+        this.setItem('gallery', remote.gallery);
+        changed = true;
+      }
+      if (remote.career && remote.career.length > 0) {
+        this.state.careerJourney = remote.career;
+        this.setItem('careerJourney', remote.career);
+        changed = true;
+      }
+      if (remote.academic && remote.academic.length > 0) {
+        this.state.academicFoundation = remote.academic;
+        this.setItem('academicFoundation', remote.academic);
+        changed = true;
+      }
+      if (remote.awards && remote.awards.length > 0) {
+        this.state.awards = remote.awards;
+        this.setItem('awards', remote.awards);
+        changed = true;
+      }
+      if (remote.analytics) {
+        this.state.analytics = { ...DEFAULT_ANALYTICS, ...remote.analytics };
+        this.setItem('analytics', this.state.analytics);
+        changed = true;
+      }
+      if (remote.settings) {
+        const hasLocalOverride =
+          typeof localStorage !== 'undefined' && localStorage.getItem(DB_PREFIX + 'settings_custom') === 'true';
+        if (!hasLocalOverride && !this.state.sqliteConnected) {
+          this.state.settings = { ...this.state.settings, ...remote.settings };
           this.setItem('settings', this.state.settings);
-          this.notify();
+          changed = true;
         }
-      });
-      this.unsubscribers.push(u10);
-
-      // 11. Messages Listener
-      const u11 = firebaseService.subscribeMessages((remoteMsgs) => {
-        if (remoteMsgs) {
-          this.state.messages = remoteMsgs;
-          this.notify();
-        }
-      });
-      this.unsubscribers.push(u11);
+      }
 
       this.state.firebaseConnected = true;
+      if (changed) {
+        this.notify();
+      }
     } catch (err) {
-      console.warn('Firebase realtime subscriptions failed (offline mode fallback):', err);
+      console.warn('Firebase initial read notice (SQLite & local cache active):', err);
       this.state.firebaseConnected = false;
     }
   }
@@ -451,25 +539,29 @@ export class LocalDatabaseEngine {
     this.handleNetworkChange(!this.state.isOnline);
   }
 
-  public triggerSync() {
+  public async triggerSync() {
     if (this.state.isSyncing) return;
 
     this.state.isSyncing = true;
     this.notify();
 
-    setTimeout(async () => {
-      try {
+    try {
+      await Promise.all([
+        this.initBackendApiSync(),
+        this.initFirestorePublicSubscriptions()
+      ]);
+      if (this.isVerifiedAdminActive) {
         await firebaseService.initializeDatabaseSeeds();
-        this.state.lastSyncedAt = new Date().toISOString();
-        this.state.pendingSyncCount = 0;
-        this.state.isSyncing = false;
-        this.addTelemetry('Real-time sync verified with Firebase Firestore', 'sync', 'success');
-        this.notify();
-      } catch {
-        this.state.isSyncing = false;
-        this.notify();
       }
-    }, 800);
+      this.state.lastSyncedAt = new Date().toISOString();
+      this.state.pendingSyncCount = 0;
+      this.state.isSyncing = false;
+      this.addTelemetry('Synchronized SQLite database & cloud stores', 'sync', 'success');
+      this.notify();
+    } catch {
+      this.state.isSyncing = false;
+      this.notify();
+    }
   }
 
   public async syncWithSupabase(): Promise<{ success: boolean; count: number; error?: string }> {
@@ -478,25 +570,18 @@ export class LocalDatabaseEngine {
 
     try {
       let count = 0;
-      // 1. Sync publications
       for (const pub of this.state.publications) {
         await supabaseService.insertPublication(pub);
         count++;
       }
-
-      // 2. Sync blogs
       for (const post of this.state.blogPosts) {
         await supabaseService.insertBlogPost(post);
         count++;
       }
-
-      // 3. Sync gallery
       for (const item of this.state.gallery) {
         await supabaseService.insertGalleryItem(item);
         count++;
       }
-
-      // 4. Sync inquiries
       for (const msg of this.state.messages) {
         await supabaseService.insertInquiry(msg);
         count++;
@@ -505,18 +590,18 @@ export class LocalDatabaseEngine {
       this.state.isSyncing = false;
       this.state.supabaseConnected = true;
       this.state.lastSyncedAt = new Date().toISOString();
-      this.addTelemetry(`Successfully synchronized ${count} records with Supabase database (${SUPABASE_PROJECT_ID})`, 'sync', 'success');
+      this.addTelemetry(`Synchronized ${count} records with Supabase database (${SUPABASE_PROJECT_ID})`, 'sync', 'success');
       this.notify();
       return { success: true, count };
     } catch (err: any) {
       this.state.isSyncing = false;
-      this.addTelemetry(`Supabase synchronization notice: ${err?.message || 'Check database tables'}`, 'sync', 'warning');
+      this.addTelemetry(`Supabase sync notice: ${err?.message || 'Check database tables'}`, 'sync', 'warning');
       this.notify();
       return { success: false, count: 0, error: err?.message };
     }
   }
 
-  // --- Dynamic Profile CRUD (Local + Firestore) ---
+  // --- Profile CRUD ---
   public async updateProfile(partialProfile: Partial<UserProfile>) {
     this.state.profile = {
       ...this.state.profile,
@@ -528,67 +613,67 @@ export class LocalDatabaseEngine {
       links: {
         ...this.state.profile.links,
         ...(partialProfile.links || {})
-      }
+      },
+      contact: {
+        ...this.state.profile.contact!,
+        ...(partialProfile.contact || {})
+      },
+      affiliations: partialProfile.affiliations ?? this.state.profile.affiliations,
+      researchExpertise: partialProfile.researchExpertise ?? this.state.profile.researchExpertise
     };
     this.setItem('profile', this.state.profile);
     this.notify();
 
-    // Sync to Express Backend REST API
-    portfolioApi.updateProfile(this.state.profile).catch((err) => console.warn('API profile update:', err));
+    await portfolioApi.updateProfile(this.state.profile).catch((err) => console.warn('API profile update:', err));
+    this.refreshHealth().catch(() => {});
 
-    try {
+    if (this.isVerifiedAdminActive) {
       await firebaseService.updateProfile(this.state.profile);
-      await firebaseService.logTelemetry('Profile updated in Firebase Firestore', 'system', 'success');
-    } catch (err) {
-      console.warn('Firestore profile update failed, saved locally:', err);
+      await firebaseService.logTelemetry('Profile updated in Firestore', 'system', 'success');
     }
   }
 
-  // --- Dynamic Homepage Content CRUD ---
-  public async updateHomePageContent(partial: Partial<StorageState['homepageContent']>) {
+  // --- Homepage Content CRUD ---
+  public async updateHomePageContent(partial: Partial<HomepageContent>) {
     this.state.homepageContent = {
       ...this.state.homepageContent,
       ...partial
     };
+    this.setItem('homepageContent', this.state.homepageContent);
     this.notify();
 
-    // Sync to Express Backend REST API
-    portfolioApi.updateHomepage({
+    await portfolioApi.updateHomepage({
       heroTagline: this.state.homepageContent.heroTagline,
       heroDescription: this.state.homepageContent.heroDescription,
-      announcement: this.state.homepageContent.announcement
+      announcement: this.state.homepageContent.announcement,
+      copyrightText: this.state.homepageContent.copyrightText
     }).catch((err) => console.warn('API homepage update:', err));
 
-    try {
+    if (this.isVerifiedAdminActive) {
       await firebaseService.updateHomePage({
         heroTagline: this.state.homepageContent.heroTagline,
         heroDescription: this.state.homepageContent.heroDescription,
         announcement: this.state.homepageContent.announcement,
+        copyrightText: this.state.homepageContent.copyrightText,
         featuredVerticals: this.state.technicalVerticals
       });
-      await firebaseService.logTelemetry('Homepage content updated in Firestore', 'system', 'success');
-    } catch (err) {
-      console.warn('Firestore homepage update failed, saved locally:', err);
     }
   }
 
-  // --- Dynamic Technical Verticals CRUD ---
+  // --- Technical Verticals CRUD ---
   public async updateTechnicalVerticals(verticals: TechnicalVertical[]) {
     this.state.technicalVerticals = verticals;
     this.setItem('technicalVerticals', verticals);
     this.notify();
 
-    // Sync to Express Backend REST API
-    portfolioApi.updateTechnicalVerticals(verticals).catch((err) => console.warn('API verticals update:', err));
+    await portfolioApi.updateTechnicalVerticals(verticals).catch((err) => console.warn('API verticals update:', err));
 
-    try {
+    if (this.isVerifiedAdminActive) {
       await firebaseService.updateHomePage({ featuredVerticals: verticals });
-    } catch (err) {
-      console.warn('Firestore verticals update failed:', err);
     }
   }
 
-  // --- Dynamic Publications CRUD ---
+  // --- Publications CRUD ---
   public async addPublication(publication: Omit<Publication, 'id'>) {
     const tempId = `pub-${Date.now()}`;
     const newPub: Publication = { ...publication, id: tempId };
@@ -596,42 +681,30 @@ export class LocalDatabaseEngine {
     this.setItem('publications', this.state.publications);
     this.notify();
 
-    // Sync to Express Backend REST API
-    portfolioApi.addPublication(newPub).catch((err) => console.warn('API pub add:', err));
-
-    // Sync to Supabase in background
+    await portfolioApi.addPublication(newPub).catch((err) => console.warn('API pub add:', err));
     supabaseService.insertPublication(newPub).catch((err) => console.warn('Supabase pub add:', err));
+    this.refreshHealth().catch(() => {});
 
-    try {
-      const created = await firebaseService.addPublication(publication);
-      await firebaseService.logTelemetry(`Publication added to Database: "${publication.title}"`, 'system', 'success');
-      return created;
-    } catch (err) {
-      console.warn('Firestore pub add error, using local:', err);
-      return newPub;
+    if (this.isVerifiedAdminActive) {
+      await firebaseService.addPublication(newPub);
+      await firebaseService.logTelemetry(`Publication added: "${publication.title}"`, 'system', 'success');
     }
+    return newPub;
   }
 
   public async updatePublication(id: string, partial: Partial<Publication>) {
-    this.state.publications = this.state.publications.map((p) =>
-      p.id === id ? { ...p, ...partial } : p
-    );
+    this.state.publications = this.state.publications.map((p) => (p.id === id ? { ...p, ...partial } : p));
     this.setItem('publications', this.state.publications);
     this.notify();
 
-    // Sync to Express Backend REST API
-    portfolioApi.updatePublication(id, partial).catch((err) => console.warn('API pub update:', err));
-
+    await portfolioApi.updatePublication(id, partial).catch((err) => console.warn('API pub update:', err));
     const updated = this.state.publications.find((p) => p.id === id);
     if (updated) {
       supabaseService.insertPublication(updated).catch((err) => console.warn('Supabase pub update:', err));
     }
 
-    try {
+    if (this.isVerifiedAdminActive) {
       await firebaseService.updatePublication(id, partial);
-      await firebaseService.logTelemetry(`Publication ${id} updated in Database`, 'system', 'success');
-    } catch (err) {
-      console.warn('Firestore pub update error:', err);
     }
   }
 
@@ -640,89 +713,70 @@ export class LocalDatabaseEngine {
     this.setItem('publications', this.state.publications);
     this.notify();
 
-    // Sync to Express Backend REST API
-    portfolioApi.deletePublication(id).catch((err) => console.warn('API pub delete:', err));
-
-    // Delete from Supabase
+    await portfolioApi.deletePublication(id).catch((err) => console.warn('API pub delete:', err));
     supabaseService.deletePublication(id).catch((err) => console.warn('Supabase pub delete:', err));
+    this.refreshHealth().catch(() => {});
 
-    try {
+    if (this.isVerifiedAdminActive) {
       await firebaseService.deletePublication(id);
-      await firebaseService.logTelemetry(`Publication ${id} deleted from Database`, 'system', 'warning');
-    } catch (err) {
-      console.warn('Firestore pub delete error:', err);
     }
   }
 
   public toggleOfflinePublication(pubId: string) {
+    let nextVal = false;
     this.state.publications = this.state.publications.map((p) => {
       if (p.id === pubId) {
-        return { ...p, isSavedOffline: !p.isSavedOffline };
+        nextVal = !p.isSavedOffline;
+        return { ...p, isSavedOffline: nextVal };
       }
       return p;
     });
     this.setItem('publications', this.state.publications);
     this.notify();
+
+    portfolioApi.togglePublicationBookmark(pubId, nextVal).catch((err) => console.warn('API pub bookmark:', err));
   }
 
   public async savePaperNote(pubId: string, userIdOrNote: string, maybeNote?: string) {
     const note = maybeNote !== undefined ? maybeNote : userIdOrNote;
-    this.state.publications = this.state.publications.map((p) => {
-      if (p.id === pubId) {
-        return { ...p, userNotes: note };
-      }
-      return p;
-    });
+    this.state.publications = this.state.publications.map((p) => (p.id === pubId ? { ...p, userNotes: note } : p));
     this.setItem('publications', this.state.publications);
     this.notify();
 
-    portfolioApi.setPublicationNote(pubId, note).catch((err) => console.warn('API pub note update:', err));
+    await portfolioApi.setPublicationNote(pubId, note).catch((err) => console.warn('API pub note update:', err));
   }
 
-  // --- Dynamic Blog Posts CRUD ---
+  // --- Blog Posts CRUD ---
   public async addBlogPost(post: Omit<BlogPost, 'id'>) {
     const tempId = `blog-${Date.now()}`;
-    const newPost: BlogPost = { ...post, id: tempId, likesCount: 0, likedBy: [], comments: [] };
+    const newPost: BlogPost = { ...post, id: tempId, likesCount: post.likesCount || 0, likedBy: post.likedBy || [], comments: post.comments || [] };
     this.state.blogPosts = [newPost, ...this.state.blogPosts];
     this.setItem('blogPosts', this.state.blogPosts);
     this.notify();
 
-    // Sync to Express Backend REST API
-    portfolioApi.addBlogPost(newPost).catch((err) => console.warn('API blog add:', err));
-
-    // Sync to Supabase
+    await portfolioApi.addBlogPost(newPost).catch((err) => console.warn('API blog add:', err));
     supabaseService.insertBlogPost(newPost).catch((err) => console.warn('Supabase blog add:', err));
+    this.refreshHealth().catch(() => {});
 
-    try {
-      const created = await firebaseService.addBlogPost(post);
-      await firebaseService.logTelemetry(`Lab log post added to Database: "${post.title}"`, 'system', 'success');
-      return created;
-    } catch (err) {
-      console.warn('Firestore blog add error:', err);
-      return newPost;
+    if (this.isVerifiedAdminActive) {
+      await firebaseService.addBlogPost(newPost);
     }
+    return newPost;
   }
 
   public async updateBlogPost(id: string, partial: Partial<BlogPost>) {
-    this.state.blogPosts = this.state.blogPosts.map((b) =>
-      b.id === id ? { ...b, ...partial } : b
-    );
+    this.state.blogPosts = this.state.blogPosts.map((b) => (b.id === id ? { ...b, ...partial } : b));
     this.setItem('blogPosts', this.state.blogPosts);
     this.notify();
 
-    // Sync to Express Backend REST API
-    portfolioApi.updateBlogPost(id, partial).catch((err) => console.warn('API blog update:', err));
-
+    await portfolioApi.updateBlogPost(id, partial).catch((err) => console.warn('API blog update:', err));
     const updated = this.state.blogPosts.find((b) => b.id === id);
     if (updated) {
       supabaseService.insertBlogPost(updated).catch((err) => console.warn('Supabase blog update:', err));
     }
 
-    try {
+    if (this.isVerifiedAdminActive) {
       await firebaseService.updateBlogPost(id, partial);
-      await firebaseService.logTelemetry(`Lab log post ${id} updated in Database`, 'system', 'success');
-    } catch (err) {
-      console.warn('Firestore blog update error:', err);
     }
   }
 
@@ -731,29 +785,28 @@ export class LocalDatabaseEngine {
     this.setItem('blogPosts', this.state.blogPosts);
     this.notify();
 
-    // Sync to Express Backend REST API
-    portfolioApi.deleteBlogPost(id).catch((err) => console.warn('API blog delete:', err));
-
-    // Delete from Supabase
+    await portfolioApi.deleteBlogPost(id).catch((err) => console.warn('API blog delete:', err));
     supabaseService.deleteBlogPost(id).catch((err) => console.warn('Supabase blog delete:', err));
+    this.refreshHealth().catch(() => {});
 
-    try {
+    if (this.isVerifiedAdminActive) {
       await firebaseService.deleteBlogPost(id);
-      await firebaseService.logTelemetry(`Lab log post ${id} deleted from Database`, 'system', 'warning');
-    } catch (err) {
-      console.warn('Firestore blog delete error:', err);
     }
   }
 
   public toggleOfflineBlogPost(postId: string) {
+    let nextVal = false;
     this.state.blogPosts = this.state.blogPosts.map((b) => {
       if (b.id === postId) {
-        return { ...b, isSavedOffline: !b.isSavedOffline };
+        nextVal = !b.isSavedOffline;
+        return { ...b, isSavedOffline: nextVal };
       }
       return b;
     });
     this.setItem('blogPosts', this.state.blogPosts);
     this.notify();
+
+    portfolioApi.toggleBlogBookmark(postId, nextVal).catch((err) => console.warn('API blog bookmark:', err));
   }
 
   public toggleLikeBlogPost(postId: string, userId: string) {
@@ -779,7 +832,7 @@ export class LocalDatabaseEngine {
     const role = comment.authorRole || comment.userRole || 'Researcher';
     const newComment = {
       id: `comment-${Date.now()}`,
-      userId: comment.userId || 'user-id',
+      userId: comment.userId || 'visitor',
       userName: author,
       authorName: author,
       userRole: role,
@@ -805,7 +858,7 @@ export class LocalDatabaseEngine {
     portfolioApi.addBlogComment(postId, newComment).catch((err) => console.warn('API blog comment:', err));
   }
 
-  // --- Dynamic Gallery CRUD ---
+  // --- Gallery CRUD ---
   public async addGalleryItem(item: Omit<GalleryItem, 'id'>) {
     const tempId = `gal-${Date.now()}`;
     const newItem: GalleryItem = { ...item, id: tempId };
@@ -813,41 +866,29 @@ export class LocalDatabaseEngine {
     this.setItem('gallery', this.state.gallery);
     this.notify();
 
-    // Sync to Express Backend REST API
-    portfolioApi.addGalleryItem(newItem).catch((err) => console.warn('API gallery add:', err));
-
-    // Sync to Supabase
+    await portfolioApi.addGalleryItem(newItem).catch((err) => console.warn('API gallery add:', err));
     supabaseService.insertGalleryItem(newItem).catch((err) => console.warn('Supabase gallery add:', err));
+    this.refreshHealth().catch(() => {});
 
-    try {
-      const created = await firebaseService.addGalleryItem(item);
-      await firebaseService.logTelemetry(`Micrograph figure added to Database: "${item.title}"`, 'system', 'success');
-      return created;
-    } catch (err) {
-      console.warn('Firestore gallery add error:', err);
-      return newItem;
+    if (this.isVerifiedAdminActive) {
+      await firebaseService.addGalleryItem(newItem);
     }
+    return newItem;
   }
 
   public async updateGalleryItem(id: string, partial: Partial<GalleryItem>) {
-    this.state.gallery = this.state.gallery.map((g) =>
-      g.id === id ? { ...g, ...partial } : g
-    );
+    this.state.gallery = this.state.gallery.map((g) => (g.id === id ? { ...g, ...partial } : g));
     this.setItem('gallery', this.state.gallery);
     this.notify();
 
-    // Sync to Express Backend REST API
-    portfolioApi.updateGalleryItem(id, partial).catch((err) => console.warn('API gallery update:', err));
-
+    await portfolioApi.updateGalleryItem(id, partial).catch((err) => console.warn('API gallery update:', err));
     const updated = this.state.gallery.find((g) => g.id === id);
     if (updated) {
       supabaseService.insertGalleryItem(updated).catch((err) => console.warn('Supabase gallery update:', err));
     }
 
-    try {
+    if (this.isVerifiedAdminActive) {
       await firebaseService.updateGalleryItem(id, partial);
-    } catch (err) {
-      console.warn('Firestore gallery update error:', err);
     }
   }
 
@@ -856,56 +897,37 @@ export class LocalDatabaseEngine {
     this.setItem('gallery', this.state.gallery);
     this.notify();
 
-    // Sync to Express Backend REST API
-    portfolioApi.deleteGalleryItem(id).catch((err) => console.warn('API gallery delete:', err));
-
-    // Delete from Supabase
+    await portfolioApi.deleteGalleryItem(id).catch((err) => console.warn('API gallery delete:', err));
     supabaseService.deleteGalleryItem(id).catch((err) => console.warn('Supabase gallery delete:', err));
+    this.refreshHealth().catch(() => {});
 
-    try {
+    if (this.isVerifiedAdminActive) {
       await firebaseService.deleteGalleryItem(id);
-    } catch (err) {
-      console.warn('Firestore gallery delete error:', err);
     }
   }
 
   public toggleOfflineGalleryItem(itemId: string) {
+    let nextVal = false;
     this.state.gallery = this.state.gallery.map((g) => {
       if (g.id === itemId) {
-        return { ...g, isSavedOffline: !g.isSavedOffline };
+        nextVal = !g.isSavedOffline;
+        return { ...g, isSavedOffline: nextVal };
       }
       return g;
     });
     this.setItem('gallery', this.state.gallery);
     this.notify();
+
+    portfolioApi.toggleGalleryBookmark(itemId, nextVal).catch((err) => console.warn('API gallery bookmark:', err));
   }
 
   public saveGalleryNote(itemId: string, userIdOrNote: string, maybeNote?: string) {
     const note = maybeNote !== undefined ? maybeNote : userIdOrNote;
-    this.state.gallery = this.state.gallery.map((g) => {
-      if (g.id === itemId) {
-        return { ...g, userNotes: note };
-      }
-      return g;
-    });
+    this.state.gallery = this.state.gallery.map((g) => (g.id === itemId ? { ...g, userNotes: note } : g));
     this.setItem('gallery', this.state.gallery);
     this.notify();
 
     portfolioApi.setGalleryNote(itemId, note).catch((err) => console.warn('API gallery note update:', err));
-  }
-
-  public submitDatasetRequest(request: any) {
-    this.addTelemetry(`New dataset request submitted by ${request.requesterName} for "${request.paperTitle || 'Research Data'}"`, 'analytics', 'success');
-    return this.sendContactMessage({
-      name: request.requesterName,
-      email: request.requesterEmail,
-      subject: `[Dataset Request] ${request.paperTitle || 'Research Dataset'}`,
-      message: `Purpose: ${request.purpose || 'Academic research replication'}`
-    });
-  }
-
-  public addMessage(msg: { name: string; email: string; subject: string; message: string }) {
-    return this.sendContactMessage(msg);
   }
 
   // --- Career / Academic / Awards CRUD ---
@@ -913,11 +935,10 @@ export class LocalDatabaseEngine {
     this.state.careerJourney = milestones;
     this.setItem('careerJourney', milestones);
     this.notify();
-    try {
+
+    await portfolioApi.saveCareerMilestones(milestones).catch((err) => console.warn('API career save:', err));
+    if (this.isVerifiedAdminActive) {
       await firebaseService.saveCareerMilestones(milestones);
-      await firebaseService.logTelemetry('Career milestones saved to Firebase', 'system', 'success');
-    } catch (err) {
-      console.warn('Firestore career save error:', err);
     }
   }
 
@@ -925,11 +946,10 @@ export class LocalDatabaseEngine {
     this.state.academicFoundation = foundation;
     this.setItem('academicFoundation', foundation);
     this.notify();
-    try {
+
+    await portfolioApi.saveAcademicFoundation(foundation).catch((err) => console.warn('API academic save:', err));
+    if (this.isVerifiedAdminActive) {
       await firebaseService.saveAcademicFoundation(foundation);
-      await firebaseService.logTelemetry('Academic foundation saved to Firebase', 'system', 'success');
-    } catch (err) {
-      console.warn('Firestore academic save error:', err);
     }
   }
 
@@ -937,89 +957,47 @@ export class LocalDatabaseEngine {
     this.state.awards = awards;
     this.setItem('awards', awards);
     this.notify();
-    try {
+
+    await portfolioApi.saveAwards(awards).catch((err) => console.warn('API awards save:', err));
+    if (this.isVerifiedAdminActive) {
       await firebaseService.saveAwards(awards);
-      await firebaseService.logTelemetry('Awards & honors saved to Firebase', 'system', 'success');
-    } catch (err) {
-      console.warn('Firestore awards save error:', err);
     }
   }
 
   public async addCareerMilestone(milestone: CareerMilestone) {
-    this.state.careerJourney = [milestone, ...this.state.careerJourney];
-    this.setItem('careerJourney', this.state.careerJourney);
-    this.notify();
-    try {
-      await firebaseService.saveCareerMilestones(this.state.careerJourney);
-    } catch (err) {
-      console.warn('Firestore career save error:', err);
-    }
+    await this.saveCareerMilestones([milestone, ...this.state.careerJourney]);
   }
 
   public async updateCareerMilestone(index: number, milestone: CareerMilestone) {
-    this.state.careerJourney[index] = milestone;
-    this.setItem('careerJourney', this.state.careerJourney);
-    this.notify();
-    try {
-      await firebaseService.saveCareerMilestones(this.state.careerJourney);
-    } catch (err) {
-      console.warn('Firestore career update error:', err);
-    }
+    const next = [...this.state.careerJourney];
+    next[index] = milestone;
+    await this.saveCareerMilestones(next);
   }
 
   public async deleteCareerMilestone(index: number) {
-    this.state.careerJourney.splice(index, 1);
-    this.setItem('careerJourney', this.state.careerJourney);
-    this.notify();
-    try {
-      await firebaseService.saveCareerMilestones(this.state.careerJourney);
-    } catch (err) {
-      console.warn('Firestore career delete error:', err);
-    }
+    const next = [...this.state.careerJourney];
+    next.splice(index, 1);
+    await this.saveCareerMilestones(next);
   }
 
   public async addAcademicDegree(degree: AcademicDegree) {
-    this.state.academicFoundation = [degree, ...this.state.academicFoundation];
-    this.setItem('academicFoundation', this.state.academicFoundation);
-    this.notify();
-    try {
-      await firebaseService.saveAcademicFoundation(this.state.academicFoundation);
-    } catch (err) {
-      console.warn('Firestore academic save error:', err);
-    }
+    await this.saveAcademicFoundation([degree, ...this.state.academicFoundation]);
   }
 
   public async deleteAcademicDegree(index: number) {
-    this.state.academicFoundation.splice(index, 1);
-    this.setItem('academicFoundation', this.state.academicFoundation);
-    this.notify();
-    try {
-      await firebaseService.saveAcademicFoundation(this.state.academicFoundation);
-    } catch (err) {
-      console.warn('Firestore academic delete error:', err);
-    }
+    const next = [...this.state.academicFoundation];
+    next.splice(index, 1);
+    await this.saveAcademicFoundation(next);
   }
 
   public async addAward(award: AwardItem) {
-    this.state.awards = [award, ...this.state.awards];
-    this.setItem('awards', this.state.awards);
-    this.notify();
-    try {
-      await firebaseService.saveAwards(this.state.awards);
-    } catch (err) {
-      console.warn('Firestore award save error:', err);
-    }
+    await this.saveAwards([award, ...this.state.awards]);
   }
 
   public async deleteAward(index: number) {
-    this.state.awards.splice(index, 1);
-    this.setItem('awards', this.state.awards);
-    this.notify();
-    try {
-      await firebaseService.saveAwards(this.state.awards);
-    } catch (err) {
-      console.warn('Firestore award delete error:', err);
-    }
+    const next = [...this.state.awards];
+    next.splice(index, 1);
+    await this.saveAwards(next);
   }
 
   // --- Analytics Updates ---
@@ -1028,13 +1006,11 @@ export class LocalDatabaseEngine {
     this.setItem('analytics', this.state.analytics);
     this.notify();
 
-    portfolioApi.updateAnalytics(partial).catch((err) => console.warn('API analytics update:', err));
+    await portfolioApi.updateAnalytics(this.state.analytics).catch((err) => console.warn('API analytics update:', err));
+    this.refreshHealth().catch(() => {});
 
-    try {
+    if (this.isVerifiedAdminActive) {
       await firebaseService.updateAnalytics(partial);
-      await firebaseService.logTelemetry('Analytics metrics updated in Firebase', 'system', 'success');
-    } catch (err) {
-      console.warn('Firestore analytics update error:', err);
     }
   }
 
@@ -1042,50 +1018,69 @@ export class LocalDatabaseEngine {
   public async updateSettings(partial: Partial<SystemSettings>) {
     this.state.settings = { ...this.state.settings, ...partial };
     this.setItem('settings', this.state.settings);
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(DB_PREFIX + 'settings_custom', 'true');
+      }
+    } catch {
+      // Non-blocking
+    }
     this.notify();
 
-    portfolioApi.updateSettings(partial).catch((err) => console.warn('API settings update:', err));
+    await portfolioApi.updateSettings(partial).catch((err) => console.warn('API settings update:', err));
 
-    try {
+    if (this.isVerifiedAdminActive) {
       await firebaseService.updateSettings(partial);
-      await firebaseService.logTelemetry('System settings updated in Firebase Firestore', 'system', 'success');
-    } catch (err) {
-      console.warn('Firestore settings update error:', err);
     }
   }
 
-  // --- Contact Messages ---
+  // --- Contact Messages & Dataset Requests ---
+  public submitDatasetRequest(request: any) {
+    this.addTelemetry(`New dataset request submitted by ${request.requesterName} for "${request.paperTitle || 'Research Data'}"`, 'analytics', 'success');
+    return this.sendContactMessage({
+      name: request.requesterName,
+      email: request.requesterEmail,
+      organization: request.institution || '',
+      subject: `[Dataset Request] ${request.paperTitle || 'Research Dataset'}`,
+      message: `Purpose: ${request.purpose || 'Academic research replication'}`
+    });
+  }
+
+  public addMessage(msg: { name: string; email: string; organization?: string; subject: string; message: string }) {
+    return this.sendContactMessage(msg);
+  }
+
   public async saveContactMessage(msg: Omit<ContactMessage, 'id' | 'createdAt' | 'status'>) {
     return this.sendContactMessage(msg);
   }
 
   public async sendContactMessage(msg: Omit<ContactMessage, 'id' | 'createdAt' | 'status'>) {
-    // Sync to Express Backend REST API
-    portfolioApi.sendMessage(msg).catch((err) => console.warn('API message send:', err));
-
-    // Sync to Supabase inquiries table
-    const tempMsg: ContactMessage = {
+    const newMsg: ContactMessage = {
       id: `msg-${Date.now()}`,
-      ...msg,
+      name: msg.name,
+      email: msg.email,
+      organization: msg.organization || msg.senderRole || '',
+      subject: msg.subject,
+      message: msg.message,
+      senderRole: msg.senderRole || msg.organization || '',
       createdAt: new Date().toISOString(),
       status: 'UNREAD'
     };
-    supabaseService.insertInquiry(tempMsg).catch((err) => console.warn('Supabase inquiry insert:', err));
+
+    this.state.messages = [newMsg, ...this.state.messages];
+    this.setItem('messages', this.state.messages);
+    this.notify();
+
+    await portfolioApi.sendMessage(newMsg).catch((err) => console.warn('API message send:', err));
+    supabaseService.insertInquiry(newMsg).catch((err) => console.warn('Supabase inquiry insert:', err));
+    this.refreshHealth().catch(() => {});
 
     try {
-      return await firebaseService.sendContactMessage(msg);
+      await firebaseService.sendContactMessage(msg);
     } catch (err) {
-      console.warn('Firestore message error, saving to local state:', err);
-      const localMsg: ContactMessage = {
-        id: `msg-${Date.now()}`,
-        ...msg,
-        createdAt: new Date().toISOString(),
-        status: 'UNREAD'
-      };
-      this.state.messages = [localMsg, ...this.state.messages];
-      this.notify();
-      return localMsg;
+      console.warn('Firestore message notice:', err);
     }
+    return newMsg;
   }
 
   public async markMessageAsRead(id: string) {
@@ -1093,28 +1088,127 @@ export class LocalDatabaseEngine {
   }
 
   public async updateMessageStatus(id: string, status: 'UNREAD' | 'REVIEWED' | 'ARCHIVED') {
-    this.state.messages = this.state.messages.map((m) => m.id === id ? { ...m, status } : m);
+    this.state.messages = this.state.messages.map((m) => (m.id === id ? { ...m, status } : m));
+    this.setItem('messages', this.state.messages);
     this.notify();
 
-    portfolioApi.updateMessageStatus(id, status).catch((err) => console.warn('API message status update:', err));
-
-    try {
+    await portfolioApi.updateMessageStatus(id, status).catch((err) => console.warn('API message status:', err));
+    if (this.isVerifiedAdminActive) {
       await firebaseService.updateMessageStatus(id, status);
-    } catch (err) {
-      console.warn('Firestore update message error:', err);
     }
   }
 
   public async deleteMessage(id: string) {
     this.state.messages = this.state.messages.filter((m) => m.id !== id);
+    this.setItem('messages', this.state.messages);
     this.notify();
 
-    portfolioApi.deleteMessage(id).catch((err) => console.warn('API message delete:', err));
-
-    try {
+    await portfolioApi.deleteMessage(id).catch((err) => console.warn('API message delete:', err));
+    this.refreshHealth().catch(() => {});
+    if (this.isVerifiedAdminActive) {
       await firebaseService.deleteMessage(id);
+    }
+  }
+
+  // --- Newsletter Subscribers ---
+  public async subscribeNewsletter(email: string): Promise<{ subscriber: NewsletterSubscriber; alreadyExists: boolean }> {
+    const normalized = email.trim().toLowerCase();
+    const res = await portfolioApi.addSubscriber(normalized);
+    if (!res.alreadyExists) {
+      this.state.subscribers = [res.subscriber, ...this.state.subscribers];
+      this.setItem('subscribers', this.state.subscribers);
+      this.notify();
+      this.refreshHealth().catch(() => {});
+
+      try {
+        await firebaseService.addSubscriber(res.subscriber);
+      } catch (err) {
+        console.warn('Firestore subscriber sync notice:', err);
+      }
+    }
+    return res;
+  }
+
+  public async deleteSubscriber(id: string) {
+    this.state.subscribers = this.state.subscribers.filter((s) => s.id !== id);
+    this.setItem('subscribers', this.state.subscribers);
+    this.notify();
+
+    await portfolioApi.deleteSubscriber(id).catch((err) => console.warn('API subscriber delete:', err));
+    this.refreshHealth().catch(() => {});
+    if (this.isVerifiedAdminActive) {
+      await firebaseService.deleteSubscriber(id);
+    }
+  }
+
+  // --- Researcher Submissions ---
+  public async submitResearcherProposal(sub: Omit<ResearcherSubmission, 'id' | 'status' | 'created_at'>) {
+    const created = await portfolioApi.addSubmission(sub);
+    this.state.submissions = [created, ...this.state.submissions];
+    this.setItem('submissions', this.state.submissions);
+    this.notify();
+    this.refreshHealth().catch(() => {});
+
+    supabaseService.submitResearcherForm(sub).catch((err) => console.warn('Supabase submission insert:', err));
+    try {
+      await firebaseService.addSubmission(created);
     } catch (err) {
-      console.warn('Firestore delete message error:', err);
+      console.warn('Firestore submission sync notice:', err);
+    }
+    return created;
+  }
+
+  public async reviewResearcherSubmission(
+    id: string,
+    status: 'approved' | 'rejected',
+    notes: string = '',
+    reviewedBy: string = 'Dr. Manoj Kumar'
+  ) {
+    this.state.submissions = this.state.submissions.map((s) =>
+      s.id === id
+        ? { ...s, status, admin_review_notes: notes, reviewed_at: new Date().toISOString(), reviewed_by: reviewedBy }
+        : s
+    );
+    this.setItem('submissions', this.state.submissions);
+    this.notify();
+
+    await portfolioApi.reviewSubmission(id, status, notes, reviewedBy).catch((err) => console.warn('API submission review:', err));
+    supabaseService.reviewResearcherSubmission(id, status, notes, reviewedBy).catch((err) => console.warn('Supabase submission review:', err));
+    if (this.isVerifiedAdminActive) {
+      await firebaseService.reviewSubmission(id, status, notes, reviewedBy);
+    }
+  }
+
+  // --- Active Sessions ---
+  public async registerLoginSession(device: string, location: string = 'Bhubaneswar, IN') {
+    const newSess: ActiveSession = {
+      id: `sess-${Date.now()}`,
+      device,
+      ip: '127.0.0.1',
+      location,
+      authorizedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' UTC',
+      isCurrent: true,
+      status: 'active'
+    };
+    this.state.sessions = [newSess, ...this.state.sessions.map((s) => ({ ...s, isCurrent: false }))];
+    this.setItem('sessions', this.state.sessions);
+    this.notify();
+
+    await portfolioApi.addSession(newSess).catch((err) => console.warn('API session add:', err));
+    if (this.isVerifiedAdminActive) {
+      await firebaseService.addSession(newSess);
+    }
+    return newSess;
+  }
+
+  public async deleteSession(id: string) {
+    this.state.sessions = this.state.sessions.filter((s) => s.id !== id);
+    this.setItem('sessions', this.state.sessions);
+    this.notify();
+
+    await portfolioApi.deleteSession(id).catch((err) => console.warn('API session delete:', err));
+    if (this.isVerifiedAdminActive) {
+      await firebaseService.deleteSession(id);
     }
   }
 
@@ -1132,6 +1226,9 @@ export class LocalDatabaseEngine {
     this.notify();
 
     portfolioApi.updateTask(taskId, { completed: completedState }).catch((err) => console.warn('API task update:', err));
+    if (this.isVerifiedAdminActive) {
+      firebaseService.updateTask(taskId, { completed: completedState }).catch(() => {});
+    }
   }
 
   public addTask(task: Omit<TaskReminder, 'id' | 'completed'>) {
@@ -1147,7 +1244,10 @@ export class LocalDatabaseEngine {
     this.notify();
 
     portfolioApi.addTask(newTask).catch((err) => console.warn('API task add:', err));
-
+    this.refreshHealth().catch(() => {});
+    if (this.isVerifiedAdminActive) {
+      firebaseService.addTask(newTask).catch(() => {});
+    }
     return newTask;
   }
 
@@ -1157,6 +1257,10 @@ export class LocalDatabaseEngine {
     this.notify();
 
     portfolioApi.deleteTask(taskId).catch((err) => console.warn('API task delete:', err));
+    this.refreshHealth().catch(() => {});
+    if (this.isVerifiedAdminActive) {
+      firebaseService.deleteTask(taskId).catch(() => {});
+    }
   }
 
   public addTelemetry(event: string, type: 'auth' | 'sync' | 'security' | 'system' | 'analytics', status: 'success' | 'warning' | 'error') {
@@ -1164,7 +1268,7 @@ export class LocalDatabaseEngine {
       id: `tel-${Date.now()}`,
       timestamp: new Date().toISOString().replace('T', ' ').substring(0, 19) + ' UTC',
       event,
-      type: type as any,
+      type,
       status
     };
     this.state.telemetry = [log, ...this.state.telemetry.slice(0, 19)];
@@ -1186,6 +1290,8 @@ export class LocalDatabaseEngine {
       technicalVerticals: this.state.technicalVerticals,
       analytics: this.state.analytics,
       settings: this.state.settings,
+      subscribers: this.state.subscribers,
+      submissions: this.state.submissions,
       exportedAt: new Date().toISOString()
     };
     return JSON.stringify(exportData, null, 2);
@@ -1194,55 +1300,39 @@ export class LocalDatabaseEngine {
   public async importDatabaseJSON(jsonStr: string): Promise<boolean> {
     try {
       const data = JSON.parse(jsonStr);
-      if (data.profile) {
-        this.updateProfile(data.profile);
-      }
-      if (data.homepageContent) {
-        this.updateHomePageContent(data.homepageContent);
-      }
+      if (data.profile) await this.updateProfile(data.profile);
+      if (data.homepageContent) await this.updateHomePageContent(data.homepageContent);
       if (Array.isArray(data.publications)) {
         this.state.publications = data.publications;
         this.setItem('publications', data.publications);
         for (const pub of data.publications) {
-          await firebaseService.addPublication(pub).catch(() => {});
+          await portfolioApi.addPublication(pub).catch(() => {});
+          if (this.isVerifiedAdminActive) await firebaseService.addPublication(pub).catch(() => {});
         }
       }
       if (Array.isArray(data.blogPosts)) {
         this.state.blogPosts = data.blogPosts;
         this.setItem('blogPosts', data.blogPosts);
         for (const post of data.blogPosts) {
-          await firebaseService.addBlogPost(post).catch(() => {});
+          await portfolioApi.addBlogPost(post).catch(() => {});
+          if (this.isVerifiedAdminActive) await firebaseService.addBlogPost(post).catch(() => {});
         }
       }
       if (Array.isArray(data.gallery)) {
         this.state.gallery = data.gallery;
         this.setItem('gallery', data.gallery);
         for (const item of data.gallery) {
-          await firebaseService.addGalleryItem(item).catch(() => {});
+          await portfolioApi.addGalleryItem(item).catch(() => {});
+          if (this.isVerifiedAdminActive) await firebaseService.addGalleryItem(item).catch(() => {});
         }
       }
-      if (Array.isArray(data.careerJourney)) {
-        this.state.careerJourney = data.careerJourney;
-        this.setItem('careerJourney', data.careerJourney);
-        await firebaseService.saveCareerMilestones(data.careerJourney).catch(() => {});
-      }
-      if (Array.isArray(data.academicFoundation)) {
-        this.state.academicFoundation = data.academicFoundation;
-        this.setItem('academicFoundation', data.academicFoundation);
-        await firebaseService.saveAcademicFoundation(data.academicFoundation).catch(() => {});
-      }
-      if (Array.isArray(data.awards)) {
-        this.state.awards = data.awards;
-        this.setItem('awards', data.awards);
-        await firebaseService.saveAwards(data.awards).catch(() => {});
-      }
-      if (data.analytics) {
-        this.updateAnalytics(data.analytics);
-      }
-      if (data.settings) {
-        this.updateSettings(data.settings);
-      }
-      this.addTelemetry('Database successfully imported & restored to Firebase', 'system', 'success');
+      if (Array.isArray(data.careerJourney)) await this.saveCareerMilestones(data.careerJourney);
+      if (Array.isArray(data.academicFoundation)) await this.saveAcademicFoundation(data.academicFoundation);
+      if (Array.isArray(data.awards)) await this.saveAwards(data.awards);
+      if (data.analytics) await this.updateAnalytics(data.analytics);
+      if (data.settings) await this.updateSettings(data.settings);
+
+      this.addTelemetry('Database successfully imported & restored to SQLite', 'system', 'success');
       this.notify();
       return true;
     } catch (err) {
@@ -1252,45 +1342,65 @@ export class LocalDatabaseEngine {
   }
 
   public async resetToDefaults(): Promise<void> {
-    this.state.profile = MANOJ_KUMAR_PROFILE;
-    this.state.homepageContent = {
-      heroTagline: MANOJ_KUMAR_PROFILE.heroTagline,
-      heroDescription: MANOJ_KUMAR_PROFILE.heroDescription,
-      announcement: "CSIR-IMMT Advanced Materials & Laser Cladding Facility: Open for Academic & Industrial Collaborations"
-    };
-    this.state.publications = MOCK_PUBLICATIONS;
-    this.state.blogPosts = MOCK_BLOG_POSTS;
-    this.state.gallery = MOCK_GALLERY;
-    this.state.careerJourney = MOCK_CAREER_JOURNEY;
-    this.state.academicFoundation = MOCK_ACADEMIC_FOUNDATION;
-    this.state.awards = MOCK_AWARDS;
-    this.state.technicalVerticals = MOCK_TECHNICAL_VERTICALS;
-    this.state.tasks = MOCK_TASK_REMINDERS;
-    this.state.settings = DEFAULT_SETTINGS;
-    this.state.analytics = DEFAULT_ANALYTICS;
+    const fresh = await portfolioApi.resetData().catch(() => null);
+    if (fresh) {
+      this.state.profile = fresh.profile;
+      this.state.homepageContent = fresh.homepageContent;
+      this.state.technicalVerticals = fresh.technicalVerticals;
+      this.state.publications = fresh.publications;
+      this.state.blogPosts = fresh.blogPosts;
+      this.state.gallery = fresh.gallery;
+      this.state.careerJourney = fresh.careerJourney;
+      this.state.academicFoundation = fresh.academicFoundation;
+      this.state.awards = fresh.awards;
+      this.state.tasks = fresh.tasks;
+      this.state.sessions = fresh.sessions;
+      this.state.settings = fresh.settings;
+      this.state.analytics = fresh.analytics;
+      this.state.messages = fresh.messages;
+      this.state.subscribers = fresh.subscribers;
+      this.state.submissions = fresh.submissions;
+    } else {
+      this.state.profile = MANOJ_KUMAR_PROFILE;
+      this.state.homepageContent = {
+        heroTagline: MANOJ_KUMAR_PROFILE.heroTagline,
+        heroDescription: MANOJ_KUMAR_PROFILE.heroDescription,
+        announcement: 'CSIR-IMMT Advanced Materials & Laser Cladding Facility: Open for Academic & Industrial Collaborations',
+        copyrightText: 'CSIR-IMMT Laboratory Portfolio. All rights reserved.'
+      };
+      this.state.publications = MOCK_PUBLICATIONS;
+      this.state.blogPosts = MOCK_BLOG_POSTS;
+      this.state.gallery = MOCK_GALLERY;
+      this.state.careerJourney = MOCK_CAREER_JOURNEY;
+      this.state.academicFoundation = MOCK_ACADEMIC_FOUNDATION;
+      this.state.awards = MOCK_AWARDS;
+      this.state.technicalVerticals = MOCK_TECHNICAL_VERTICALS;
+      this.state.tasks = MOCK_TASK_REMINDERS;
+      this.state.sessions = MOCK_ACTIVE_SESSIONS;
+      this.state.settings = DEFAULT_SETTINGS;
+      this.state.analytics = DEFAULT_ANALYTICS;
+    }
 
-    this.setItem('profile', MANOJ_KUMAR_PROFILE);
-    this.setItem('publications', MOCK_PUBLICATIONS);
-    this.setItem('blogPosts', MOCK_BLOG_POSTS);
-    this.setItem('gallery', MOCK_GALLERY);
-    this.setItem('careerJourney', MOCK_CAREER_JOURNEY);
-    this.setItem('academicFoundation', MOCK_ACADEMIC_FOUNDATION);
-    this.setItem('awards', MOCK_AWARDS);
-    this.setItem('technicalVerticals', MOCK_TECHNICAL_VERTICALS);
-    this.setItem('tasks', MOCK_TASK_REMINDERS);
-    this.setItem('settings', DEFAULT_SETTINGS);
-    this.setItem('analytics', DEFAULT_ANALYTICS);
+    this.setItem('profile', this.state.profile);
+    this.setItem('homepageContent', this.state.homepageContent);
+    this.setItem('publications', this.state.publications);
+    this.setItem('blogPosts', this.state.blogPosts);
+    this.setItem('gallery', this.state.gallery);
+    this.setItem('careerJourney', this.state.careerJourney);
+    this.setItem('academicFoundation', this.state.academicFoundation);
+    this.setItem('awards', this.state.awards);
+    this.setItem('technicalVerticals', this.state.technicalVerticals);
+    this.setItem('tasks', this.state.tasks);
+    this.setItem('sessions', this.state.sessions);
+    this.setItem('settings', this.state.settings);
+    this.setItem('analytics', this.state.analytics);
 
-    // Reset Backend Express API database
-    portfolioApi.resetData().catch((err) => console.warn('API reset err:', err));
-
-    try {
-      await firebaseService.initializeDatabaseSeeds();
-    } catch (e) {
-      console.warn('Reset sync err:', e);
+    if (this.isVerifiedAdminActive) {
+      await firebaseService.initializeDatabaseSeeds().catch(() => {});
     }
 
     this.addTelemetry('Database reset to factory default datasets', 'system', 'warning');
+    this.refreshHealth().catch(() => {});
     this.notify();
   }
 
@@ -1303,7 +1413,7 @@ export class LocalDatabaseEngine {
     }
   }
 
-  public decryptPayload(encrypted: string): string {
+  public decryptPayload(_encrypted: string): string {
     return `[DECRYPTED SECURE DATA]: "Verified by CSIR-IMMT FIDO2 Key"`;
   }
 }

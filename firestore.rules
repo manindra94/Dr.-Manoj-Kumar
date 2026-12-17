@@ -1,64 +1,430 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    
-    // Helper functions
-    function isAuthenticated() {
+
+    // Default deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Shared Security Primitives ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
       return request.auth != null;
     }
-    
-    function isOwner(userId) {
-      return isAuthenticated() && request.auth.uid == userId;
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
     }
-    
-    function isAdmin() {
-      return isAuthenticated() && (
-        request.auth.token.email.matches('.*@csir-immt\\.res\\.in$') ||
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && (
         request.auth.token.email == 'manindra94@gmail.com' ||
-        request.auth.token.email == 'admin@csir-immt.res.in'
+        request.auth.token.email == 'admin@csir-immt.res.in' ||
+        request.auth.token.email == 'manoj.kumar@csir-immt.res.in' ||
+        request.auth.token.email.matches('.*@csir-immt\\.res\\.in$')
       );
     }
 
-    // Public readable portfolio content
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidTagList(tags) {
+      return tags is list && tags.size() <= 20 && (tags.size() == 0 || (tags[0] is string && tags[0].size() <= 60));
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidContentDoc(data, docId) {
+      return data is map
+        && data.keys().size() <= 25
+        && (
+          (docId == 'profile' && data.keys().hasOnly([
+            'name', 'title', 'department', 'institution', 'appointmentPeriod',
+            'bioHeadline', 'bioDescription', 'specializations', 'heroTagline',
+            'heroDescription', 'avatarUrl', 'stats', 'links', 'contact',
+            'affiliations', 'researchExpertise'
+          ])) ||
+          (docId == 'homepage' && data.keys().hasOnly([
+            'heroTagline', 'heroDescription', 'announcement', 'copyrightText',
+            'featuredVerticals', 'customStats'
+          ])) ||
+          (docId in ['career', 'academic', 'awards'] && data.keys().hasOnly(['items']) && data.items is list && data.items.size() <= 50)
+        );
+    }
+
+    function isValidPublication(data) {
+      return data is map
+        && data.keys().hasAll(['id', 'title', 'type', 'year', 'authors', 'journal', 'abstract', 'citations', 'url'])
+        && data.keys().hasOnly([
+          'id', 'title', 'type', 'year', 'doi', 'patentNo', 'confProc',
+          'authors', 'journal', 'abstract', 'tags', 'citations', 'url',
+          'coverImage', 'isSavedOffline', 'userNotes'
+        ])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 300
+        && data.type in ['Journal', 'Patent', 'Conference']
+        && (data.year is int || data.year is float) && data.year >= 1980 && data.year <= 2100
+        && data.authors is string && data.authors.size() >= 1 && data.authors.size() <= 400
+        && data.journal is string && data.journal.size() >= 1 && data.journal.size() <= 300
+        && data.abstract is string && data.abstract.size() <= 5000
+        && (data.citations is int || data.citations is float) && data.citations >= 0
+        && data.url is string && data.url.size() <= 500
+        && (!data.keys().hasAny(['tags']) || isValidTagList(data.tags))
+        && (!data.keys().hasAny(['doi']) || (data.doi is string && data.doi.size() <= 160))
+        && (!data.keys().hasAny(['patentNo']) || (data.patentNo is string && data.patentNo.size() <= 160))
+        && (!data.keys().hasAny(['confProc']) || (data.confProc is string && data.confProc.size() <= 200))
+        && (!data.keys().hasAny(['coverImage']) || (data.coverImage is string && data.coverImage.size() <= 500))
+        && (!data.keys().hasAny(['userNotes']) || (data.userNotes is string && data.userNotes.size() <= 5000))
+        && (!data.keys().hasAny(['isSavedOffline']) || data.isSavedOffline is bool);
+    }
+
+    function isValidBlogPost(data) {
+      return data is map
+        && data.keys().hasAll(['id', 'logCode', 'title', 'excerpt', 'content', 'date', 'status', 'readTime'])
+        && data.keys().hasOnly([
+          'id', 'logCode', 'title', 'excerpt', 'content', 'date', 'status', 'readTime',
+          'tags', 'imageUrl', 'coverImage', 'isFeatured', 'isSavedOffline',
+          'likesCount', 'likedBy', 'comments'
+        ])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.logCode is string && data.logCode.size() >= 1 && data.logCode.size() <= 64
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 300
+        && data.excerpt is string && data.excerpt.size() <= 1000
+        && data.content is string && data.content.size() <= 20000
+        && data.date is string && data.date.size() <= 64
+        && data.status in ['PUBLISHED', 'DRAFTING', 'INTERNAL_REVIEW']
+        && data.readTime is string && data.readTime.size() <= 40
+        && (!data.keys().hasAny(['tags']) || isValidTagList(data.tags))
+        && (!data.keys().hasAny(['imageUrl']) || (data.imageUrl is string && data.imageUrl.size() <= 1000))
+        && (!data.keys().hasAny(['coverImage']) || (data.coverImage is string && data.coverImage.size() <= 1000))
+        && (!data.keys().hasAny(['isFeatured']) || data.isFeatured is bool)
+        && (!data.keys().hasAny(['isSavedOffline']) || data.isSavedOffline is bool)
+        && (!data.keys().hasAny(['likesCount']) || ((data.likesCount is int || data.likesCount is float) && data.likesCount >= 0))
+        && (!data.keys().hasAny(['likedBy']) || (data.likedBy is list && data.likedBy.size() <= 100))
+        && (!data.keys().hasAny(['comments']) || (data.comments is list && data.comments.size() <= 100));
+    }
+
+    function isValidGalleryItem(data) {
+      return data is map
+        && data.keys().hasAll(['id', 'title', 'category', 'imageUrl', 'description'])
+        && data.keys().hasOnly([
+          'id', 'title', 'figureNo', 'category', 'imageUrl', 'description',
+          'scaleBar', 'userNotes', 'isSavedOffline'
+        ])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && data.imageUrl is string && data.imageUrl.size() <= 1000
+        && data.description is string && data.description.size() <= 2000
+        && (!data.keys().hasAny(['figureNo']) || (data.figureNo is string && data.figureNo.size() <= 40))
+        && (!data.keys().hasAny(['scaleBar']) || (data.scaleBar is string && data.scaleBar.size() <= 160))
+        && (!data.keys().hasAny(['userNotes']) || (data.userNotes is string && data.userNotes.size() <= 5000))
+        && (!data.keys().hasAny(['isSavedOffline']) || data.isSavedOffline is bool);
+    }
+
+    function isValidAnalytics(data) {
+      return data is map
+        && data.keys().hasOnly([
+          'hIndex', 'i10Index', 'totalCitations', 'totalPublications', 'totalPatents',
+          'globalReaders', 'paperViews', 'activeProjects', 'grantFunding', 'grantFundingINR',
+          'industryProjects', 'internationalCollaborations', 'meltPoolTemp', 'meltPoolAlloy',
+          'annualOutputs', 'monthlyViews', 'citationTrends', 'thermalLoad', 'domainDistribution'
+        ])
+        && (!data.keys().hasAny(['hIndex']) || (data.hIndex is int || data.hIndex is float))
+        && (!data.keys().hasAny(['i10Index']) || (data.i10Index is int || data.i10Index is float))
+        && (!data.keys().hasAny(['totalCitations']) || (data.totalCitations is int || data.totalCitations is float))
+        && (!data.keys().hasAny(['paperViews']) || (data.paperViews is string && data.paperViews.size() <= 40))
+        && (!data.keys().hasAny(['grantFunding']) || (data.grantFunding is string && data.grantFunding.size() <= 40))
+        && (!data.keys().hasAny(['meltPoolTemp']) || (data.meltPoolTemp is string && data.meltPoolTemp.size() <= 40))
+        && (!data.keys().hasAny(['meltPoolAlloy']) || (data.meltPoolAlloy is string && data.meltPoolAlloy.size() <= 80));
+    }
+
+    function isValidSettings(data) {
+      return data is map
+        && data.keys().hasOnly([
+          'displayMode', 'accentColor', 'language', 'dataRegion', 'currency', 'timezone',
+          'typographyScale', 'highContrast', 'screenReaderOpt', 'autoPlayMedia',
+          'dataSaverMode', 'hardwarePasskeys', 'twoFactorAuth', 'globalDnd', 'dndSchedule',
+          'pushDms', 'pushMentions', 'pushLikes', 'deliveryFrequency', 'publicProfile',
+          'showResearchOutput', 'cameraAccess', 'microphoneAccess', 'offlineSyncEnabled',
+          'e2eEncryptionEnabled', 'alertSound', 'compactCards', 'codeHighlights',
+          'analyticsOptIn', 'syncIntervalSec', 'bandwidthTier'
+        ])
+        && (!data.keys().hasAny(['displayMode']) || data.displayMode in ['dark', 'light', 'system'])
+        && (!data.keys().hasAny(['accentColor']) || data.accentColor in ['gold', 'cyan', 'green', 'purple'])
+        && (!data.keys().hasAny(['publicProfile']) || data.publicProfile is bool)
+        && (!data.keys().hasAny(['offlineSyncEnabled']) || data.offlineSyncEnabled is bool);
+    }
+
+    function isValidUserProfile(data) {
+      return data is map
+        && data.keys().hasAll(['uid', 'displayName', 'role'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'role', 'affiliation', 'isAnonymous', 'lastLoginAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['admin', 'user']
+        && (!data.keys().hasAny(['email']) || data.email == null || (data.email is string && data.email.size() <= 180))
+        && (!data.keys().hasAny(['photoURL']) || data.photoURL == null || (data.photoURL is string && data.photoURL.size() <= 500))
+        && (!data.keys().hasAny(['affiliation']) || (data.affiliation is string && data.affiliation.size() <= 200))
+        && (!data.keys().hasAny(['isAnonymous']) || data.isAnonymous is bool)
+        && (!data.keys().hasAny(['lastLoginAt']) || (data.lastLoginAt is string && data.lastLoginAt.size() <= 64));
+    }
+
+    function isValidAdminRecord(data) {
+      return data is map
+        && data.keys().hasAll(['uid', 'email'])
+        && data.keys().hasOnly(['uid', 'email', 'grantedAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 180
+        && (!data.keys().hasAny(['grantedAt']) || (data.grantedAt is string && data.grantedAt.size() <= 64));
+    }
+
+    function isValidMessage(data) {
+      return data is map
+        && data.keys().hasAll(['name', 'email', 'subject', 'message', 'createdAt', 'status'])
+        && data.keys().hasOnly(['name', 'email', 'organization', 'subject', 'message', 'createdAt', 'status', 'senderRole'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 180
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 240
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 4000
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.status in ['UNREAD', 'REVIEWED', 'ARCHIVED']
+        && (!data.keys().hasAny(['organization']) || (data.organization is string && data.organization.size() <= 200))
+        && (!data.keys().hasAny(['senderRole']) || (data.senderRole is string && data.senderRole.size() <= 200));
+    }
+
+    function isValidTask(data) {
+      return data is map
+        && data.keys().hasAll(['id', 'title', 'category', 'dueTime', 'priority', 'completed'])
+        && data.keys().hasOnly(['id', 'title', 'category', 'dueTime', 'priority', 'completed', 'encryptedPayload'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
+        && data.category is string && data.category.size() <= 80
+        && data.dueTime is string && data.dueTime.size() <= 80
+        && data.priority in ['High', 'Medium', 'Normal']
+        && data.completed is bool
+        && (!data.keys().hasAny(['encryptedPayload']) || (data.encryptedPayload is string && data.encryptedPayload.size() <= 500));
+    }
+
+    function isValidSubscriber(data) {
+      return data is map
+        && data.keys().hasAll(['id', 'email', 'subscribedAt', 'status'])
+        && data.keys().hasOnly(['id', 'email', 'subscribedAt', 'status'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 180
+        && data.subscribedAt is string && data.subscribedAt.size() <= 64
+        && data.status in ['active', 'unsubscribed'];
+    }
+
+    function isValidSubmission(data) {
+      return data is map
+        && data.keys().hasAll(['id', 'researcher_name', 'researcher_email', 'affiliation', 'submission_type', 'title', 'description', 'status', 'created_at'])
+        && data.keys().hasOnly([
+          'id', 'researcher_name', 'researcher_email', 'affiliation', 'submission_type',
+          'title', 'description', 'category', 'raw_payload', 'status',
+          'admin_review_notes', 'created_at', 'reviewed_at', 'reviewed_by'
+        ])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.researcher_name is string && data.researcher_name.size() >= 1 && data.researcher_name.size() <= 120
+        && data.researcher_email is string && data.researcher_email.size() >= 3 && data.researcher_email.size() <= 180
+        && data.affiliation is string && data.affiliation.size() >= 1 && data.affiliation.size() <= 200
+        && data.submission_type in ['publication', 'blog', 'gallery', 'collaboration', 'dataset_request']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 300
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 4000
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.created_at is string && data.created_at.size() <= 64
+        && (!data.keys().hasAny(['category']) || (data.category is string && data.category.size() <= 80))
+        && (!data.keys().hasAny(['raw_payload']) || data.raw_payload is map)
+        && (!data.keys().hasAny(['admin_review_notes']) || (data.admin_review_notes is string && data.admin_review_notes.size() <= 1000))
+        && (!data.keys().hasAny(['reviewed_at']) || (data.reviewed_at is string && data.reviewed_at.size() <= 64))
+        && (!data.keys().hasAny(['reviewed_by']) || (data.reviewed_by is string && data.reviewed_by.size() <= 120));
+    }
+
+    function isValidSession(data) {
+      return data is map
+        && data.keys().hasAll(['id', 'device', 'location', 'authorizedAt', 'status'])
+        && data.keys().hasOnly(['id', 'device', 'ip', 'location', 'authorizedAt', 'isCurrent', 'status'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.device is string && data.device.size() <= 160
+        && data.location is string && data.location.size() <= 120
+        && data.authorizedAt is string && data.authorizedAt.size() <= 64
+        && data.status in ['active', 'idle', 'terminated']
+        && (!data.keys().hasAny(['ip']) || (data.ip is string && data.ip.size() <= 64))
+        && (!data.keys().hasAny(['isCurrent']) || data.isCurrent is bool);
+    }
+
+    function isValidTelemetryLog(data) {
+      return data is map
+        && data.keys().hasAll(['event', 'type', 'status', 'timestamp'])
+        && data.keys().hasOnly(['event', 'type', 'status', 'timestamp'])
+        && data.event is string && data.event.size() >= 1 && data.event.size() <= 500
+        && data.type is string && data.type.size() >= 1 && data.type.size() <= 40
+        && data.status in ['success', 'warning', 'error', 'info']
+        && data.timestamp is string && data.timestamp.size() <= 64;
+    }
+
+    // --- Collection Rules ---
+
     match /content/{docId} {
-      allow read, write: if true;
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create, update: if isValidId(docId) && isAdmin() && isValidContentDoc(incoming(), docId);
+      allow delete: if isValidId(docId) && isAdmin();
     }
-    
+
     match /publications/{pubId} {
-      allow read, write: if true;
+      allow get: if isValidId(pubId);
+      allow list: if true;
+      allow create: if isValidId(pubId) && isAdmin() && isValidPublication(incoming()) && incoming().id == pubId;
+      allow update: if isValidId(pubId) && isAdmin() && isValidPublication(incoming()) && incoming().id == existing().id;
+      allow delete: if isValidId(pubId) && isAdmin();
     }
-    
+
     match /blog_posts/{postId} {
-      allow read, write: if true;
+      allow get: if isValidId(postId);
+      allow list: if true;
+      allow create: if isValidId(postId) && isAdmin() && isValidBlogPost(incoming()) && incoming().id == postId;
+      allow update: if isValidId(postId) && isAdmin() && isValidBlogPost(incoming()) && incoming().id == existing().id;
+      allow delete: if isValidId(postId) && isAdmin();
     }
-    
+
     match /gallery_items/{itemId} {
-      allow read, write: if true;
+      allow get: if isValidId(itemId);
+      allow list: if true;
+      allow create: if isValidId(itemId) && isAdmin() && isValidGalleryItem(incoming()) && incoming().id == itemId;
+      allow update: if isValidId(itemId) && isAdmin() && isValidGalleryItem(incoming()) && incoming().id == existing().id;
+      allow delete: if isValidId(itemId) && isAdmin();
     }
-    
+
     match /analytics/{docId} {
-      allow read, write: if true;
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create, update: if isValidId(docId) && isAdmin() && isValidAnalytics(incoming());
+      allow delete: if isValidId(docId) && isAdmin();
     }
-    
+
     match /settings/{docId} {
-      allow read, write: if true;
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create, update: if isValidId(docId) && isAdmin() && isValidSettings(incoming());
+      allow delete: if isValidId(docId) && isAdmin();
     }
-    
-    match /tasks/{taskId} {
-      allow read, write: if true;
+
+    match /test/{docId} {
+      allow get: if isValidId(docId) && docId == 'connection';
     }
-    
-    match /telemetry_logs/{logId} {
-      allow read, write: if true;
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(adminId) && isAdmin() && isValidAdminRecord(incoming()) && incoming().uid == adminId;
+      allow delete: if isValidId(adminId) && isAdmin();
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == userId
+        && (
+          isAdmin() ||
+          (isOwner(userId) && incoming().role == 'user')
+        );
+      allow update: if isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && (
+          isAdmin() ||
+          (isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'photoURL', 'affiliation', 'lastLoginAt']))
+        );
+      allow delete: if isValidId(userId) && isAdmin();
     }
 
     match /messages/{messageId} {
-      allow read, write: if true;
+      allow get: if isValidId(messageId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(messageId)
+        && isValidMessage(incoming())
+        && incoming().status == 'UNREAD';
+      allow update: if isValidId(messageId)
+        && isValidMessage(incoming())
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isValidId(messageId) && isAdmin();
     }
-    
-    match /users/{userId} {
-      allow read, write: if true;
+
+    match /subscribers/{subscriberId} {
+      allow get: if isValidId(subscriberId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(subscriberId)
+        && isValidSubscriber(incoming())
+        && incoming().id == subscriberId
+        && incoming().status == 'active';
+      allow update: if isValidId(subscriberId)
+        && isValidSubscriber(incoming())
+        && isAdmin()
+        && incoming().id == existing().id;
+      allow delete: if isValidId(subscriberId) && isAdmin();
+    }
+
+    match /submissions/{submissionId} {
+      allow get: if isValidId(submissionId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(submissionId)
+        && isValidSubmission(incoming())
+        && incoming().id == submissionId
+        && incoming().status == 'pending';
+      allow update: if isValidId(submissionId)
+        && isValidSubmission(incoming())
+        && isAdmin()
+        && incoming().id == existing().id
+        && incoming().created_at == existing().created_at;
+      allow delete: if isValidId(submissionId) && isAdmin();
+    }
+
+    match /tasks/{taskId} {
+      allow get: if isValidId(taskId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(taskId) && isAdmin() && isValidTask(incoming()) && incoming().id == taskId;
+      allow update: if isValidId(taskId) && isAdmin() && isValidTask(incoming()) && incoming().id == existing().id;
+      allow delete: if isValidId(taskId) && isAdmin();
+    }
+
+    match /sessions/{sessionId} {
+      allow get: if isValidId(sessionId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(sessionId) && isAdmin() && isValidSession(incoming()) && incoming().id == sessionId;
+      allow update: if isValidId(sessionId) && isAdmin() && isValidSession(incoming()) && incoming().id == existing().id;
+      allow delete: if isValidId(sessionId) && isAdmin();
+    }
+
+    match /telemetry_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isAdmin() && isValidTelemetryLog(incoming());
+      allow delete: if isValidId(logId) && isAdmin();
     }
   }
 }
-

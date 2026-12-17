@@ -21,6 +21,7 @@ export const GalleryItemModal: React.FC<GalleryItemModalProps> = ({
   const [description, setDescription] = useState('');
   const [scaleBar, setScaleBar] = useState('Mag: 500x | 50 µm');
   const [isDragging, setIsDragging] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -39,13 +40,15 @@ export const GalleryItemModal: React.FC<GalleryItemModalProps> = ({
       setDescription('');
       setScaleBar('Scale: 50 µm');
     }
+    setUploadError(null);
   }, [itemToEdit, isOpen]);
 
   if (!isOpen) return null;
 
   const handleFileUpload = (file: File) => {
+    setUploadError(null);
     if (!file.type.startsWith('image/')) {
-      alert('Please select an image file (PNG, JPG, WebP, etc.).');
+      setUploadError('Please select a valid image file (PNG, JPG, WebP, etc.).');
       return;
     }
 
@@ -88,11 +91,11 @@ export const GalleryItemModal: React.FC<GalleryItemModalProps> = ({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     if (itemToEdit) {
-      localDB.updateGalleryItem(itemToEdit.id, {
+      await localDB.updateGalleryItem(itemToEdit.id, {
         title,
         figureNo,
         category,
@@ -101,7 +104,7 @@ export const GalleryItemModal: React.FC<GalleryItemModalProps> = ({
         scaleBar
       });
     } else {
-      localDB.addGalleryItem({
+      await localDB.addGalleryItem({
         title,
         figureNo,
         category,
@@ -241,6 +244,12 @@ export const GalleryItemModal: React.FC<GalleryItemModalProps> = ({
                 className="w-full px-3 py-1.5 rounded-lg bg-[#122131] border border-[#273647] text-[#2fd9f4] outline-none text-[11px]"
               />
             </div>
+
+            {uploadError && (
+              <div className="p-2 rounded bg-rose-950/50 border border-rose-500/40 text-rose-300 text-[11px]">
+                {uploadError}
+              </div>
+            )}
           </div>
 
           <div>

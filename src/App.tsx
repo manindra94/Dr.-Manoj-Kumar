@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Header } from './components/Header';
 import { Footer } from './components/Footer';
 import { BottomNav } from './components/BottomNav';
@@ -22,10 +22,57 @@ import { GalleryItemModal } from './components/modals/GalleryItemModal';
 import { ResearcherSubmissionModal } from './components/modals/ResearcherSubmissionModal';
 
 import { ActiveTab, Publication, BlogPost, GalleryItem } from './types';
+import { localDB } from './lib/db';
+import { applyThemeSettings } from './lib/theme';
+import { useAuth } from './lib/AuthContext';
 
 export default function App() {
+  const { isAdmin } = useAuth();
   const [activeTab, setActiveTab] = useState<ActiveTab>('home');
   const [isMobileFrame, setIsMobileFrame] = useState(false);
+
+  // Redirect away from Portal Management & Settings unless Admin is logged in
+  useEffect(() => {
+    if (activeTab === 'settings' && !isAdmin) {
+      setActiveTab('home');
+    }
+  }, [activeTab, isAdmin]);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [activeTab]);
+
+  // Sync UI & Theme Customization globally + listen to OS theme when displayMode === 'system'
+  useEffect(() => {
+    const applyCurrent = () => {
+      const currentSettings = localDB.getState().settings;
+      applyThemeSettings(currentSettings);
+    };
+
+    applyCurrent();
+    const unsub = localDB.subscribe((state) => {
+      applyThemeSettings(state.settings);
+    });
+
+    const mediaQuery =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-color-scheme: dark)')
+        : null;
+
+    const handleSystemThemeChange = () => {
+      if (localDB.getState().settings.displayMode === 'system') {
+        applyCurrent();
+      }
+    };
+
+    mediaQuery?.addEventListener('change', handleSystemThemeChange);
+    return () => {
+      unsub();
+      mediaQuery?.removeEventListener('change', handleSystemThemeChange);
+    };
+  }, []);
 
   // Modals
   const [isContactModalOpen, setIsContactModalOpen] = useState(false);
@@ -111,6 +158,17 @@ export default function App() {
           />
         );
       case 'settings':
+        if (!isAdmin) {
+          return (
+            <HomeView
+              setActiveTab={setActiveTab}
+              onOpenContactModal={() => setIsContactModalOpen(true)}
+              onOpenEditProfileModal={() => setIsEditProfileOpen(true)}
+              onOpenAddPaperModal={() => setPubModalState({ isOpen: true, pubToEdit: null })}
+              onOpenEditPaperModal={(pub) => setPubModalState({ isOpen: true, pubToEdit: pub })}
+            />
+          );
+        }
         return (
           <SettingsView
             setActiveTab={setActiveTab}

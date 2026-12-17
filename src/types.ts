@@ -3,6 +3,66 @@ export type ActiveTab = 'home' | 'about' | 'papers' | 'blog' | 'gallery' | 'sett
 export type DisplayMode = 'dark' | 'light' | 'system';
 export type AccentColor = 'gold' | 'cyan' | 'green' | 'purple';
 
+export interface ResearchExpertiseItem {
+  id: string;
+  title: string;
+  description: string;
+  icon: 'flame' | 'microscope' | 'search' | 'cpu' | 'layers' | string;
+}
+
+export interface ContactDetails {
+  address: string;
+  emailPrimary: string;
+  emailSecondary: string;
+  phone: string;
+  phoneExt: string;
+  labHours: string;
+  instituteSubtitle: string;
+  instituteDescription: string;
+}
+
+export interface UserProfile {
+  name: string;
+  title: string;
+  department: string;
+  institution: string;
+  appointmentPeriod: string;
+  bioHeadline: string;
+  bioDescription: string;
+  specializations: string[];
+  heroTagline: string;
+  heroDescription: string;
+  avatarUrl: string;
+  stats: {
+    yearsExperience: string;
+    affiliation: string;
+    patentsFiled: string;
+    citations: string;
+    totalCitationsCount?: number;
+    technicalPublicationsCount?: number;
+    industrialPatentsCount?: number;
+    activeProjects?: number;
+  };
+  links: {
+    orcid: string;
+    googleScholar: string;
+    researchGate: string;
+    csirProfile: string;
+    linkedIn: string;
+  };
+  contact?: ContactDetails;
+  affiliations?: string[];
+  researchExpertise?: ResearchExpertiseItem[];
+}
+
+export interface HomepageContent {
+  heroTagline: string;
+  heroDescription: string;
+  announcement: string;
+  copyrightText?: string;
+  featuredVerticals?: TechnicalVertical[];
+}
+
 export interface Publication {
   id: string;
   title: string;
@@ -19,7 +79,7 @@ export interface Publication {
   url: string;
   coverImage?: string;
   isSavedOffline?: boolean;
-  userNotes?: string | { [userId: string]: string };
+  userNotes?: string;
 }
 
 export interface BlogComment {
@@ -38,7 +98,7 @@ export interface BlogComment {
 
 export interface BlogPost {
   id: string;
-  logCode: string; // e.g. LOG_042_IMMT
+  logCode: string;
   title: string;
   excerpt: string;
   content: string;
@@ -85,7 +145,7 @@ export interface GalleryItem {
   imageUrl: string;
   description: string;
   scaleBar?: string;
-  userNotes?: string | { [userId: string]: string };
+  userNotes?: string;
   isSavedOffline?: boolean;
 }
 
@@ -122,9 +182,9 @@ export interface ActiveSession {
 export interface TaskReminder {
   id: string;
   title: string;
-  category: 'Research' | 'Paper Review' | 'Lab Experiment' | 'Grant Update';
+  category: 'Research' | 'Paper Review' | 'Lab Experiment' | 'Grant Update' | string;
   dueTime: string;
-  priority: 'High' | 'Medium' | 'Normal';
+  priority: 'High' | 'Medium' | 'Normal' | string;
   completed: boolean;
   encryptedPayload?: string;
 }
@@ -133,7 +193,7 @@ export interface TelemetryLog {
   id: string;
   action?: string;
   event?: string;
-  category?: 'system' | 'auth' | 'publication' | 'blog' | 'gallery' | 'analytics' | 'settings' | string;
+  category?: string;
   type?: string;
   status: 'success' | 'warning' | 'error' | 'info';
   timestamp: string;
@@ -174,35 +234,73 @@ export interface SystemSettings {
   bandwidthTier?: string;
 }
 
-export interface ScientistProfile {
+export interface ThermalLoadPoint {
+  time: string;
+  meltTemp: number;
+  laserKw: number;
+  powderRate: number;
+}
+
+export interface DomainDistributionItem {
   name: string;
-  title: string;
-  organization: string;
-  location: string;
-  heroTagline: string;
-  heroDescription: string;
-  bio: string;
-  avatarUrl: string;
-  email: string;
-  phone: string;
-  scholarId: string;
-  orcid: string;
-  scopusId: string;
-  github: string;
-  linkedin: string;
-  stats: {
-    yearsExperience: string;
-    patentsFiled: string;
-    publications: string;
-    citations: string;
-    affiliation: string;
-  };
+  value: number;
+  color: string;
 }
 
 export interface AnalyticsData {
   hIndex: number;
   i10Index: number;
   totalCitations: number;
+  totalPublications: number;
+  totalPatents: number;
   globalReaders: number;
+  paperViews: string;
+  activeProjects: number;
+  grantFunding: string;
+  grantFundingINR: string;
+  industryProjects: number;
+  internationalCollaborations: number;
+  meltPoolTemp: string;
+  meltPoolAlloy: string;
   annualOutputs: { [year: string]: number };
+  monthlyViews: { month: string; views: number; downloads: number }[];
+  citationTrends: { year: number; citations: number; papers?: number }[];
+  thermalLoad: ThermalLoadPoint[];
+  domainDistribution: DomainDistributionItem[];
+}
+
+export interface ContactMessage {
+  id: string;
+  name: string;
+  email: string;
+  organization?: string;
+  subject: string;
+  message: string;
+  createdAt: string;
+  status: 'UNREAD' | 'REVIEWED' | 'ARCHIVED';
+  senderRole?: string;
+}
+
+export interface NewsletterSubscriber {
+  id: string;
+  email: string;
+  subscribedAt: string;
+  status: 'active' | 'unsubscribed';
+}
+
+export interface ResearcherSubmission {
+  id: string;
+  researcher_name: string;
+  researcher_email: string;
+  affiliation: string;
+  submission_type: 'publication' | 'blog' | 'gallery' | 'collaboration' | 'dataset_request';
+  title: string;
+  description: string;
+  category?: string;
+  raw_payload: Record<string, any>;
+  status: 'pending' | 'approved' | 'rejected';
+  admin_review_notes?: string;
+  created_at: string;
+  reviewed_at?: string;
+  reviewed_by?: string;
 }

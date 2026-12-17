@@ -25,6 +25,7 @@ export const BlogPostModal: React.FC<BlogPostModalProps> = ({
   const [imageUrl, setImageUrl] = useState('');
   const [isFeatured, setIsFeatured] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -51,13 +52,15 @@ export const BlogPostModal: React.FC<BlogPostModalProps> = ({
       setImageUrl('https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&q=80&w=800');
       setIsFeatured(false);
     }
+    setUploadError(null);
   }, [postToEdit, isOpen]);
 
   if (!isOpen) return null;
 
   const handleFileUpload = (file: File) => {
+    setUploadError(null);
     if (!file.type.startsWith('image/')) {
-      alert('Please select an image file (PNG, JPG, WebP, etc.).');
+      setUploadError('Please select a valid image file (PNG, JPG, WebP, etc.).');
       return;
     }
 
@@ -100,12 +103,12 @@ export const BlogPostModal: React.FC<BlogPostModalProps> = ({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const tagArray = tags.split(',').map((t) => t.trim()).filter(Boolean);
 
     if (postToEdit) {
-      localDB.updateBlogPost(postToEdit.id, {
+      await localDB.updateBlogPost(postToEdit.id, {
         logCode,
         title,
         excerpt,
@@ -118,7 +121,7 @@ export const BlogPostModal: React.FC<BlogPostModalProps> = ({
         isFeatured
       });
     } else {
-      localDB.addBlogPost({
+      await localDB.addBlogPost({
         logCode,
         title,
         excerpt,
@@ -283,6 +286,12 @@ export const BlogPostModal: React.FC<BlogPostModalProps> = ({
                 className="w-full px-3 py-1.5 rounded-lg bg-[#122131] border border-[#273647] text-[#2fd9f4] outline-none text-[11px]"
               />
             </div>
+
+            {uploadError && (
+              <div className="p-2 rounded bg-rose-950/50 border border-rose-500/40 text-rose-300 text-[11px]">
+                {uploadError}
+              </div>
+            )}
           </div>
 
           <div>

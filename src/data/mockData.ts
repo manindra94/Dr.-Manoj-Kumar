@@ -1,5 +1,6 @@
 import drManojKumarImg from '../assets/images/dr_manoj_kumar_1786374179949.jpg';
 import {
+  UserProfile,
   Publication,
   BlogPost,
   CareerMilestone,
@@ -10,10 +11,14 @@ import {
   ActiveSession,
   TaskReminder,
   SystemSettings,
-  TelemetryLog
+  TelemetryLog,
+  AnalyticsData,
+  ContactMessage,
+  NewsletterSubscriber,
+  ResearcherSubmission
 } from '../types';
 
-export const MANOJ_KUMAR_PROFILE = {
+export const MANOJ_KUMAR_PROFILE: UserProfile = {
   name: "Dr. Manoj Kumar",
   title: "SENIOR SCIENTIST @ CSIR-IMMT",
   department: "Department of Materials and Metallurgical Engineering",
@@ -41,7 +46,48 @@ export const MANOJ_KUMAR_PROFILE = {
     researchGate: "https://researchgate.net",
     csirProfile: "https://immts.res.in",
     linkedIn: "https://linkedin.com"
-  }
+  },
+  contact: {
+    address: "Hydro & Electrometallurgy Division, CSIR-IMMT, Acharya Vihar, Bhubaneswar, Odisha 751013, India",
+    emailPrimary: "dir@immt.res.in",
+    emailSecondary: "manoj@immt.res.in",
+    phone: "+91-674-237-9400",
+    phoneExt: "Ext: 401 / 425",
+    labHours: "Monday – Friday, 09:00 AM – 05:30 PM IST",
+    instituteSubtitle: "Council of Scientific & Industrial Research, Govt. of India",
+    instituteDescription: "Advanced Research Portfolio & Materials Engineering Laboratory. Pioneering sustainable mineral processing, clean energy materials, hydrometallurgical recovery, and interfacial kinetics."
+  },
+  affiliations: [
+    "CSIR - Institute of Minerals and Materials Technology (Bhubaneswar, India), SENIOR SCIENTIST @ CSIR-IMMT",
+    "Department of Materials and Metallurgical Engineering",
+    "Council of Scientific & Industrial Research (CSIR) Senior Scientist"
+  ],
+  researchExpertise: [
+    {
+      id: "exp-1",
+      title: "Additive Manufacturing",
+      description: "In-depth study of process-structure-properties in metal AM components (DED, SLM, SLS).",
+      icon: "flame"
+    },
+    {
+      id: "exp-2",
+      title: "Microstructural Analysis",
+      description: "Advanced characterization using SEM, TEM, EBSD, and XRD crystal orientation mapping.",
+      icon: "microscope"
+    },
+    {
+      id: "exp-3",
+      title: "Laser Processing",
+      description: "Thermal fusion dynamics and precision laser material interaction kinetics.",
+      icon: "flame"
+    },
+    {
+      id: "exp-4",
+      title: "Failure Analysis",
+      description: "Root cause analysis of structural and mechanical failures in extreme aerospace alloys.",
+      icon: "search"
+    }
+  ]
 };
 
 export const MOCK_TECHNICAL_VERTICALS: TechnicalVertical[] = [
@@ -157,7 +203,21 @@ export const MOCK_BLOG_POSTS: BlogPost[] = [
     status: "PUBLISHED",
     readTime: "22 MIN",
     tags: ["#METAL-3D-PRINTING", "#MICROSTRUCTURE", "#LPBF"],
-    isFeatured: true
+    isFeatured: true,
+    likesCount: 24,
+    likedBy: [],
+    comments: [
+      {
+        id: "c-1",
+        userName: "Prof. S. Rao (IIT Bombay)",
+        authorName: "Prof. S. Rao (IIT Bombay)",
+        authorRole: "Materials Fellow",
+        text: "Exceptional resolution on the EBSD misorientation plots. Did you observe significant sub-grain boundary dislocation density?",
+        content: "Exceptional resolution on the EBSD misorientation plots. Did you observe significant sub-grain boundary dislocation density?",
+        timestamp: "10:30 AM",
+        date: "Mar 14, 2024"
+      }
+    ]
   },
   {
     id: "blog-02",
@@ -168,7 +228,10 @@ export const MOCK_BLOG_POSTS: BlogPost[] = [
     date: "MAR 02, 2024",
     status: "PUBLISHED",
     readTime: "14 MIN",
-    tags: ["#COATING-TECH", "#HVOF", "#SURFACE-ENG"]
+    tags: ["#COATING-TECH", "#HVOF", "#SURFACE-ENG"],
+    likesCount: 18,
+    likedBy: [],
+    comments: []
   },
   {
     id: "blog-03",
@@ -179,7 +242,10 @@ export const MOCK_BLOG_POSTS: BlogPost[] = [
     date: "FEB 28, 2024",
     status: "PUBLISHED",
     readTime: "18 MIN",
-    tags: ["#FAILURE-ANALYSIS", "#SEM", "#METALLURGY"]
+    tags: ["#FAILURE-ANALYSIS", "#SEM", "#METALLURGY"],
+    likesCount: 31,
+    likedBy: [],
+    comments: []
   },
   {
     id: "blog-04",
@@ -190,7 +256,10 @@ export const MOCK_BLOG_POSTS: BlogPost[] = [
     date: "FEB 15, 2024",
     status: "DRAFTING",
     readTime: "10 MIN",
-    tags: ["#SINTERING", "#INTERMETALLICS", "#IMMT-LABS"]
+    tags: ["#SINTERING", "#INTERMETALLICS", "#IMMT-LABS"],
+    likesCount: 5,
+    likedBy: [],
+    comments: []
   }
 ];
 
@@ -321,7 +390,7 @@ export const MOCK_GALLERY: GalleryItem[] = [
 export const MOCK_ACTIVE_SESSIONS: ActiveSession[] = [
   {
     id: "sess-01",
-    device: "MacBook Pro 16\" (Current)",
+    device: "CSIR-IMMT Workstation (Primary)",
     ip: "192.168.1.104",
     location: "Bhubaneswar, IN",
     authorizedAt: "09:41 UTC",
@@ -330,9 +399,9 @@ export const MOCK_ACTIVE_SESSIONS: ActiveSession[] = [
   },
   {
     id: "sess-02",
-    device: "Pixel 7 Pro",
+    device: "Lab Spectrometer Terminal #2",
     ip: "203.0.113.42",
-    location: "Cambridge, UK",
+    location: "Bhubaneswar, IN",
     authorizedAt: "Last active: 2h ago",
     isCurrent: false,
     status: 'idle'
@@ -371,9 +440,9 @@ export const DEFAULT_SETTINGS: SystemSettings = {
   displayMode: 'dark',
   accentColor: 'gold',
   language: 'English (US)',
-  dataRegion: 'North America (US-East)',
-  currency: 'USD ($)',
-  timezone: 'UTC - Coordinated Universal Time',
+  dataRegion: 'Asia-South (Bhubaneswar)',
+  currency: 'INR (₹)',
+  timezone: 'IST - Indian Standard Time',
   typographyScale: 100,
   highContrast: false,
   screenReaderOpt: true,
@@ -399,14 +468,14 @@ export const MOCK_TELEMETRY: TelemetryLog[] = [
   {
     id: "tel-01",
     timestamp: "2026-08-07 10:42:01 UTC",
-    event: "Successful local DB offline index sync (IndexedDB active)",
+    event: "SQLite database initialized & synchronized with portfolio endpoints",
     type: "sync",
     status: "success"
   },
   {
     id: "tel-02",
     timestamp: "2026-08-07 09:15:44 UTC",
-    event: "Security settings modified: AES-256 vault verified",
+    event: "Security settings verified: Vault encryption & Firestore rules active",
     type: "security",
     status: "success"
   },
@@ -418,3 +487,95 @@ export const MOCK_TELEMETRY: TelemetryLog[] = [
     status: "success"
   }
 ];
+
+export const DEFAULT_ANALYTICS: AnalyticsData = {
+  hIndex: 24,
+  i10Index: 29,
+  totalCitations: 1420,
+  totalPublications: 42,
+  totalPatents: 12,
+  globalReaders: 4890,
+  paperViews: "18.4K",
+  activeProjects: 8,
+  grantFunding: "₹ 4.2 Cr",
+  grantFundingINR: "4.20 Cr",
+  industryProjects: 14,
+  internationalCollaborations: 6,
+  meltPoolTemp: "1,680 °C",
+  meltPoolAlloy: "Inconel 718 DED",
+  annualOutputs: {
+    "2020": 4,
+    "2021": 6,
+    "2022": 8,
+    "2023": 11,
+    "2024": 15,
+    "2025": 18
+  },
+  monthlyViews: [
+    { month: 'Jan', views: 820, downloads: 210 },
+    { month: 'Feb', views: 950, downloads: 340 },
+    { month: 'Mar', views: 1240, downloads: 490 },
+    { month: 'Apr', views: 1100, downloads: 410 },
+    { month: 'May', views: 1480, downloads: 620 },
+    { month: 'Jun', views: 1650, downloads: 780 },
+    { month: 'Jul', views: 1890, downloads: 890 }
+  ],
+  citationTrends: [
+    { year: 2020, citations: 120, papers: 4 },
+    { year: 2021, citations: 240, papers: 6 },
+    { year: 2022, citations: 480, papers: 8 },
+    { year: 2023, citations: 850, papers: 11 },
+    { year: 2024, citations: 1210, papers: 15 },
+    { year: 2025, citations: 1420, papers: 18 }
+  ],
+  thermalLoad: [
+    { time: '08:00', meltTemp: 1420, laserKw: 2.1, powderRate: 12 },
+    { time: '10:00', meltTemp: 1550, laserKw: 2.4, powderRate: 15 },
+    { time: '12:00', meltTemp: 1680, laserKw: 2.8, powderRate: 18 },
+    { time: '14:00', meltTemp: 1620, laserKw: 2.5, powderRate: 16 },
+    { time: '16:00', meltTemp: 1490, laserKw: 2.2, powderRate: 14 },
+    { time: '18:00', meltTemp: 1380, laserKw: 1.8, powderRate: 10 }
+  ],
+  domainDistribution: [
+    { name: 'Metal 3D Printing (DED/SLM)', value: 45, color: '#ffc640' },
+    { name: 'Coating Tech (Plasma/HVOF)', value: 30, color: '#2fd9f4' },
+    { name: 'Microstructure & Metallurgy', value: 15, color: '#a78bfa' },
+    { name: 'Failure Analysis', value: 10, color: '#34d399' }
+  ]
+};
+
+export const MOCK_MESSAGES: ContactMessage[] = [
+  {
+    id: "msg-01",
+    name: "Dr. Alexander Vance",
+    email: "a.vance@materials-cambridge.ac.uk",
+    organization: "University of Cambridge",
+    subject: "Joint Collaboration: High-Rate DED of Ti-Alloys",
+    message: "Dear Dr. Kumar, We have read your recent publication in Surface & Coatings Tech on Inconel 718 laser alloying with great enthusiasm. We would like to explore collaborative beam-profiling testing with your team at CSIR-IMMT.",
+    createdAt: "2026-08-12T14:20:00Z",
+    status: "UNREAD",
+    senderRole: "University of Cambridge"
+  },
+  {
+    id: "msg-02",
+    name: "Dr. Sunita Pattnaik",
+    email: "spattnaik@iitbbs.ac.in",
+    organization: "IIT Bhubaneswar",
+    subject: "Invitation: Keynote on Additive Manufacturing 2026",
+    message: "Requesting your availability for delivering the plenary keynote on metal 3D printing and microstructure characterization at the upcoming International Metallurgy Summit.",
+    createdAt: "2026-08-10T09:15:00Z",
+    status: "REVIEWED",
+    senderRole: "IIT Bhubaneswar"
+  }
+];
+
+export const MOCK_SUBSCRIBERS: NewsletterSubscriber[] = [
+  {
+    id: "sub-email-01",
+    email: "research.desk@iitkgp.ac.in",
+    subscribedAt: "2026-08-01T10:00:00Z",
+    status: "active"
+  }
+];
+
+export const MOCK_SUBMISSIONS: ResearcherSubmission[] = [];

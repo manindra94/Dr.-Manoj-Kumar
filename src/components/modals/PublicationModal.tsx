@@ -28,6 +28,7 @@ export const PublicationModal: React.FC<PublicationModalProps> = ({
   const [url, setUrl] = useState('');
   const [coverImage, setCoverImage] = useState('');
   const [isDragging, setIsDragging] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -60,13 +61,15 @@ export const PublicationModal: React.FC<PublicationModalProps> = ({
       setUrl('https://doi.org');
       setCoverImage('');
     }
+    setUploadError(null);
   }, [publicationToEdit, isOpen]);
 
   if (!isOpen) return null;
 
   const handleFileUpload = (file: File) => {
+    setUploadError(null);
     if (!file.type.startsWith('image/')) {
-      alert('Please select an image file (PNG, JPG, WebP, etc.).');
+      setUploadError('Please select a valid image file (PNG, JPG, WebP, etc.).');
       return;
     }
 
@@ -109,12 +112,12 @@ export const PublicationModal: React.FC<PublicationModalProps> = ({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const tagArray = tags.split(',').map((t) => t.trim()).filter(Boolean);
 
     if (publicationToEdit) {
-      localDB.updatePublication(publicationToEdit.id, {
+      await localDB.updatePublication(publicationToEdit.id, {
         title,
         type,
         year,
@@ -130,7 +133,7 @@ export const PublicationModal: React.FC<PublicationModalProps> = ({
         coverImage: coverImage || undefined
       });
     } else {
-      localDB.addPublication({
+      await localDB.addPublication({
         title,
         type,
         year,
@@ -346,6 +349,12 @@ export const PublicationModal: React.FC<PublicationModalProps> = ({
                 className="w-full px-3 py-1.5 rounded-lg bg-[#122131] border border-[#273647] text-[#2fd9f4] outline-none text-[11px]"
               />
             </div>
+
+            {uploadError && (
+              <div className="p-2 rounded bg-rose-950/50 border border-rose-500/40 text-rose-300 text-[11px]">
+                {uploadError}
+              </div>
+            )}
           </div>
 
           <div>

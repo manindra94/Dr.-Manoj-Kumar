@@ -1,8 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   ShieldCheck,
   Lock,
-  ExternalLink,
   BookOpen,
   Mail,
   MapPin,
@@ -10,7 +9,6 @@ import {
   CheckCircle2,
   KeyRound,
   Send,
-  Building,
   Phone,
   Clock,
   MessageSquare,
@@ -24,11 +22,10 @@ import {
   Settings,
   ChevronRight,
   FilePlus2,
-  Globe2,
   Atom
 } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
-import { localDB } from '../lib/db';
+import { localDB, StorageState } from '../lib/db';
 import { ActiveTab } from '../types';
 
 interface FooterProps {
@@ -39,6 +36,23 @@ interface FooterProps {
 
 export const Footer: React.FC<FooterProps> = ({ setActiveTab, onOpenAuthModal, onOpenSubmissionModal }) => {
   const { user, isAdmin, logout } = useAuth();
+  const [dbState, setDbState] = useState<StorageState>(localDB.getState());
+
+  useEffect(() => {
+    return localDB.subscribe(setDbState);
+  }, []);
+
+  const contact = dbState.profile.contact || {
+    address: 'Hydro & Electrometallurgy Division, CSIR-IMMT, Acharya Vihar, Bhubaneswar, Odisha 751013, India',
+    emailPrimary: 'dir@immt.res.in',
+    emailSecondary: 'manoj@immt.res.in',
+    phone: '+91-674-237-9400',
+    phoneExt: 'Ext: 401 / 425',
+    labHours: 'Monday – Friday, 09:00 AM – 05:30 PM IST',
+    instituteSubtitle: 'Council of Scientific & Industrial Research, Govt. of India',
+    instituteDescription:
+      'Advanced Research Portfolio & Materials Engineering Laboratory. Pioneering sustainable mineral processing, clean energy materials, hydrometallurgical recovery, and interfacial kinetics.'
+  };
 
   // Contact form state in footer
   const [inquiryData, setInquiryData] = useState({
@@ -65,11 +79,12 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, onOpenAuthModal, o
       await localDB.saveContactMessage({
         name: inquiryData.name.trim(),
         email: inquiryData.email.trim(),
-        subject: `[${inquiryData.category}] ${inquiryData.organization ? `from ${inquiryData.organization}` : ''}`,
+        organization: inquiryData.organization.trim(),
+        subject: `[${inquiryData.category}] ${inquiryData.organization ? `from ${inquiryData.organization}` : ''}`.trim(),
         message: inquiryData.organization
           ? `[Affiliation / Organization: ${inquiryData.organization}]\n[Category: ${inquiryData.category}]\n\n${inquiryData.message}`
           : `[Category: ${inquiryData.category}]\n\n${inquiryData.message}`,
-        senderRole: inquiryData.organization || 'Inquirer'
+        senderRole: inquiryData.organization.trim() || 'Inquirer'
       });
 
       setIsSubmitting(false);
@@ -91,20 +106,21 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, onOpenAuthModal, o
     }
   };
 
+  const copyrightSuffix = dbState.homepageContent?.copyrightText
+    ? dbState.homepageContent.copyrightText.replace(/^©\s*\d{4}\s*/i, '')
+    : `${dbState.profile.institution} Laboratory Portfolio. All rights reserved.`;
+
   return (
     <footer className="mt-16 border-t border-[#1c2b3c] bg-[#071727] text-slate-300 font-sans pb-24 md:pb-16 pt-10 px-4 sm:px-6 lg:px-8 rounded-t-3xl shadow-2xl">
       <div className="max-w-6xl mx-auto space-y-12">
-        
         {/* ========================================================= */}
         {/* 1. CONTACT & INQUIRY SECTION */}
         {/* ========================================================= */}
         <div className="rounded-2xl bg-[#0d1c2d] border border-[#1c2b3c] p-6 sm:p-8 shadow-xl relative overflow-hidden">
-          {/* Subtle background glow */}
           <div className="absolute top-0 right-0 w-80 h-80 bg-[#ffc640]/5 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20" />
           <div className="absolute bottom-0 left-0 w-80 h-80 bg-[#2fd9f4]/5 rounded-full blur-3xl pointer-events-none -ml-20 -mb-20" />
 
           <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            
             {/* Left side: Information & Coordinates */}
             <div className="lg:col-span-5 space-y-5">
               <div className="space-y-2">
@@ -116,7 +132,7 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, onOpenAuthModal, o
                   Connect with the Laboratory
                 </h3>
                 <p className="text-xs text-slate-400 leading-relaxed font-sans">
-                  Submit scientific inquiries, industrial consultancy proposals, materials characterization requests, or academic collaboration inquiries directly to Dr. Manoj Kumar and the research team.
+                  Submit scientific inquiries, industrial consultancy proposals, materials characterization requests, or academic collaboration inquiries directly to {dbState.profile.name} and the research team.
                 </p>
               </div>
 
@@ -126,17 +142,25 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, onOpenAuthModal, o
                   <MapPin className="w-4 h-4 text-[#ffc640] shrink-0 mt-0.5" />
                   <div>
                     <span className="text-[#d4e4fa] font-semibold block">Laboratory Address</span>
-                    <span>Hydro & Electrometallurgy Division, CSIR-IMMT, Acharya Vihar, Bhubaneswar, Odisha 751013, India</span>
+                    <span>{contact.address}</span>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div className="flex items-start gap-2.5 p-3 rounded-xl bg-[#122131] border border-[#1c2b3c]">
                     <Mail className="w-4 h-4 text-[#2fd9f4] shrink-0 mt-0.5" />
-                    <div>
+                    <div className="min-w-0">
                       <span className="text-[#d4e4fa] font-semibold block">Direct Emails</span>
-                      <a href="mailto:dir@immt.res.in" className="hover:text-[#2fd9f4] block">dir@immt.res.in</a>
-                      <a href="mailto:manojkumar@immt.res.in" className="hover:text-[#2fd9f4] block">manoj@immt.res.in</a>
+                      {contact.emailPrimary && (
+                        <a href={`mailto:${contact.emailPrimary}`} className="hover:text-[#2fd9f4] block truncate">
+                          {contact.emailPrimary}
+                        </a>
+                      )}
+                      {contact.emailSecondary && (
+                        <a href={`mailto:${contact.emailSecondary}`} className="hover:text-[#2fd9f4] block truncate">
+                          {contact.emailSecondary}
+                        </a>
+                      )}
                     </div>
                   </div>
 
@@ -144,15 +168,17 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, onOpenAuthModal, o
                     <Phone className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                     <div>
                       <span className="text-[#d4e4fa] font-semibold block">Phone / EPABX</span>
-                      <span>+91-674-237-9400</span>
-                      <span className="block text-[10px] text-slate-400">Ext: 401 / 425</span>
+                      <span>{contact.phone}</span>
+                      {contact.phoneExt && (
+                        <span className="block text-[10px] text-slate-400">{contact.phoneExt}</span>
+                      )}
                     </div>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#122131]/60 border border-[#1c2b3c] text-[11px]">
                   <Clock className="w-3.5 h-3.5 text-[#ffc640]" />
-                  <span>Lab Hours: Monday – Friday, 09:00 AM – 05:30 PM IST</span>
+                  <span>Lab Hours: {contact.labHours}</span>
                 </div>
               </div>
             </div>
@@ -178,7 +204,7 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, onOpenAuthModal, o
                     Inquiry Successfully Transmitted!
                   </h5>
                   <p className="text-xs font-mono text-emerald-300/90 max-w-md mx-auto leading-relaxed">
-                    Thank you for your message. Your inquiry has been securely logged in the CSIR-IMMT portal database and forwarded to the laboratory research desk.
+                    Thank you for your message. Your inquiry has been securely stored in the SQLite & cloud portal database and forwarded to the laboratory desk.
                   </p>
                   <button
                     type="button"
@@ -208,7 +234,7 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, onOpenAuthModal, o
                         value={inquiryData.name}
                         onChange={(e) => setInquiryData({ ...inquiryData, name: e.target.value })}
                         placeholder="e.g. Dr. Priya Patel / Researcher"
-                        className="w-full px-3 py-2 rounded-lg bg-[#071727] border border-[#1c2b3c] focus:border-[#2fd9f4] text-[#d4e4fa] outline-none placeholder:text-slate-600 text-xs"
+                        className="w-full px-3 py-2 rounded-lg bg-[#071727] border border-[#1c2b3c] focus:border-[#2fd9f4] text-[#d4e4fa] outline-none placeholder:text-slate-400 text-xs"
                       />
                     </div>
 
@@ -222,7 +248,7 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, onOpenAuthModal, o
                         value={inquiryData.email}
                         onChange={(e) => setInquiryData({ ...inquiryData, email: e.target.value })}
                         placeholder="e.g. p.patel@university.edu"
-                        className="w-full px-3 py-2 rounded-lg bg-[#071727] border border-[#1c2b3c] focus:border-[#2fd9f4] text-[#d4e4fa] outline-none placeholder:text-slate-600 text-xs"
+                        className="w-full px-3 py-2 rounded-lg bg-[#071727] border border-[#1c2b3c] focus:border-[#2fd9f4] text-[#d4e4fa] outline-none placeholder:text-slate-400 text-xs"
                       />
                     </div>
                   </div>
@@ -237,7 +263,7 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, onOpenAuthModal, o
                         value={inquiryData.organization}
                         onChange={(e) => setInquiryData({ ...inquiryData, organization: e.target.value })}
                         placeholder="e.g. Tata Steel / IIT Bombay"
-                        className="w-full px-3 py-2 rounded-lg bg-[#071727] border border-[#1c2b3c] focus:border-[#2fd9f4] text-[#d4e4fa] outline-none placeholder:text-slate-600 text-xs"
+                        className="w-full px-3 py-2 rounded-lg bg-[#071727] border border-[#1c2b3c] focus:border-[#2fd9f4] text-[#d4e4fa] outline-none placeholder:text-slate-400 text-xs"
                       />
                     </div>
 
@@ -250,10 +276,10 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, onOpenAuthModal, o
                         onChange={(e) => setInquiryData({ ...inquiryData, category: e.target.value })}
                         className="w-full px-3 py-2 rounded-lg bg-[#071727] border border-[#1c2b3c] focus:border-[#2fd9f4] text-[#d4e4fa] outline-none text-xs"
                       >
-                        <option value="Industrial R&D & Consultancy">Industrial R&D & Consultancy</option>
+                        <option value="Industrial R&D & Consultancy">Industrial R&amp;D &amp; Consultancy</option>
                         <option value="Ph.D. / Postdoc Research Supervision">Ph.D. / Postdoc Research Supervision</option>
-                        <option value="Materials Characterization & SEM Testing">Materials Characterization & SEM Testing</option>
-                        <option value="Paper Reprint & Scientific Data Request">Paper Reprint & Scientific Data Request</option>
+                        <option value="Materials Characterization & SEM Testing">Materials Characterization &amp; SEM Testing</option>
+                        <option value="Paper Reprint & Scientific Data Request">Paper Reprint &amp; Scientific Data Request</option>
                         <option value="Academic Collaboration / Keynote Invitation">Academic Collaboration / Keynote Invitation</option>
                         <option value="General Scientific Inquiry">General Scientific Inquiry</option>
                       </select>
@@ -270,14 +296,18 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, onOpenAuthModal, o
                       value={inquiryData.message}
                       onChange={(e) => setInquiryData({ ...inquiryData, message: e.target.value })}
                       placeholder="Please outline the scope of your inquiry, metallurgical requirements, sample details, or collaboration interests..."
-                      className="w-full px-3 py-2 rounded-lg bg-[#071727] border border-[#1c2b3c] focus:border-[#2fd9f4] text-[#d4e4fa] outline-none placeholder:text-slate-600 resize-none text-xs leading-relaxed"
+                      className="w-full px-3 py-2 rounded-lg bg-[#071727] border border-[#1c2b3c] focus:border-[#2fd9f4] text-[#d4e4fa] outline-none placeholder:text-slate-400 resize-none text-xs leading-relaxed"
                     />
                   </div>
 
                   <div className="flex items-center justify-between pt-1">
                     <p className="text-[11px] text-emerald-400 font-mono hidden sm:flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                      <span>Connected to Supabase Table `inquiries` (gfystmvjhngmxiqgbddw)</span>
+                      <span className={`w-1.5 h-1.5 rounded-full ${dbState.sqliteConnected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`} />
+                      <span>
+                        {dbState.sqliteConnected
+                          ? 'SQLite REST API & Cloud Sync Active'
+                          : 'Cloud Sync & Local Cache Active'}
+                      </span>
                     </p>
                     <button
                       type="submit"
@@ -287,7 +317,7 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, onOpenAuthModal, o
                       {isSubmitting ? (
                         <>
                           <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                          <span>Saving to Supabase...</span>
+                          <span>Saving inquiry...</span>
                         </>
                       ) : (
                         <>
@@ -309,33 +339,39 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, onOpenAuthModal, o
         <div className="grid grid-cols-1 md:grid-cols-4 gap-8 pt-4">
           {/* Column 1: Institute Info */}
           <div className="md:col-span-2 space-y-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-[#ffc640]/20 border border-[#ffc640]/40 flex items-center justify-center text-[#ffc640] font-bold font-serif text-sm shadow-inner">
-                CSIR
+            <div className="flex items-center gap-3">
+              <div className="w-14 h-14 rounded-xl bg-white border border-[#ffc640]/50 p-1.5 flex items-center justify-center shadow-md shrink-0">
+                <img
+                  src="/csir-immt-logo.png"
+                  alt="CSIR - Institute of Minerals and Materials Technology Logo"
+                  className="w-full h-full object-contain"
+                />
               </div>
               <div>
                 <h3 className="text-sm font-bold font-serif text-[#d4e4fa]">
-                  CSIR - Institute of Minerals and Materials Technology
+                  {dbState.profile.institution}
                 </h3>
                 <p className="text-[11px] font-mono text-[#c6c6cd]">
-                  Council of Scientific & Industrial Research, Govt. of India
+                  {contact.instituteSubtitle}
                 </p>
               </div>
             </div>
 
             <p className="text-xs text-slate-400 leading-relaxed font-sans max-w-lg">
-              Advanced Research Portfolio & Materials Engineering Laboratory. Pioneering sustainable mineral processing, clean energy materials, hydrometallurgical recovery, and interfacial kinetics.
+              {contact.instituteDescription}
             </p>
 
             <div className="flex flex-wrap gap-4 text-xs font-mono text-[#c6c6cd] pt-1">
               <div className="flex items-center gap-1.5">
                 <MapPin className="w-3.5 h-3.5 text-[#ffc640]" />
-                <span>Bhubaneswar, Odisha, India - 751013</span>
+                <span>{dbState.profile.stats.affiliation}</span>
               </div>
-              <div className="flex items-center gap-1.5">
-                <Mail className="w-3.5 h-3.5 text-[#2fd9f4]" />
-                <span>dir@immt.res.in</span>
-              </div>
+              {contact.emailPrimary && (
+                <div className="flex items-center gap-1.5">
+                  <Mail className="w-3.5 h-3.5 text-[#2fd9f4]" />
+                  <span>{contact.emailPrimary}</span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -377,7 +413,7 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, onOpenAuthModal, o
                 >
                   <span className="flex items-center gap-2">
                     <FileText className="w-3.5 h-3.5 text-[#ffc640]/70 group-hover:text-[#ffc640] transition-colors shrink-0" />
-                    <span>Publications & Patents</span>
+                    <span>Publications & Patents ({(dbState.publications || []).length})</span>
                   </span>
                   <ChevronRight className="w-3 h-3 text-slate-600 group-hover:text-[#ffc640] group-hover:translate-x-0.5 transition-all" />
                 </button>
@@ -389,7 +425,7 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, onOpenAuthModal, o
                 >
                   <span className="flex items-center gap-2">
                     <BookOpen className="w-3.5 h-3.5 text-[#2fd9f4]/70 group-hover:text-[#2fd9f4] transition-colors shrink-0" />
-                    <span>Laboratory Logs & Preprints</span>
+                    <span>Laboratory Logs ({(dbState.blogPosts || []).length})</span>
                   </span>
                   <ChevronRight className="w-3 h-3 text-slate-600 group-hover:text-[#2fd9f4] group-hover:translate-x-0.5 transition-all" />
                 </button>
@@ -401,7 +437,7 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, onOpenAuthModal, o
                 >
                   <span className="flex items-center gap-2">
                     <Image className="w-3.5 h-3.5 text-purple-400/70 group-hover:text-purple-400 transition-colors shrink-0" />
-                    <span>Micrograph & Material Gallery</span>
+                    <span>Micrograph Gallery ({(dbState.gallery || []).length})</span>
                   </span>
                   <ChevronRight className="w-3 h-3 text-slate-600 group-hover:text-purple-400 group-hover:translate-x-0.5 transition-all" />
                 </button>
@@ -418,18 +454,20 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, onOpenAuthModal, o
                   <ChevronRight className="w-3 h-3 text-slate-600 group-hover:text-emerald-400 group-hover:translate-x-0.5 transition-all" />
                 </button>
               </li>
-              <li>
-                <button
-                  onClick={() => setActiveTab('settings')}
-                  className="w-full text-left py-1 px-1.5 rounded-md text-slate-400 hover:text-[#ffc640] hover:bg-[#122131] transition-all flex items-center justify-between group"
-                >
-                  <span className="flex items-center gap-2">
-                    <Settings className="w-3.5 h-3.5 text-slate-500 group-hover:text-[#ffc640] transition-colors shrink-0" />
-                    <span>Laboratory CMS & Settings</span>
-                  </span>
-                  <ChevronRight className="w-3 h-3 text-slate-600 group-hover:text-[#ffc640] group-hover:translate-x-0.5 transition-all" />
-                </button>
-              </li>
+              {isAdmin && (
+                <li>
+                  <button
+                    onClick={() => setActiveTab('settings')}
+                    className="w-full text-left py-1 px-1.5 rounded-md text-slate-400 hover:text-[#ffc640] hover:bg-[#122131] transition-all flex items-center justify-between group"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Settings className="w-3.5 h-3.5 text-slate-500 group-hover:text-[#ffc640] transition-colors shrink-0" />
+                      <span>Portal Management &amp; Settings</span>
+                    </span>
+                    <ChevronRight className="w-3 h-3 text-slate-600 group-hover:text-[#ffc640] group-hover:translate-x-0.5 transition-all" />
+                  </button>
+                </li>
+              )}
               {onOpenSubmissionModal && (
                 <li className="pt-1.5 border-t border-[#1c2b3c]/60">
                   <button
@@ -514,10 +552,10 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, onOpenAuthModal, o
         {/* ========================================================= */}
         <div className="pt-6 border-t border-[#1c2b3c] flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] font-mono text-[#c6c6cd]">
           <div>
-            © {new Date().getFullYear()} CSIR-IMMT Laboratory Portfolio. All rights reserved.
+            © {new Date().getFullYear()} {copyrightSuffix}
           </div>
           <div className="flex items-center gap-4">
-            <span>Govt. of India Research Portal</span>
+            <span>{contact.instituteSubtitle}</span>
             <span className="text-[#1c2b3c]">•</span>
             <button
               onClick={onOpenAuthModal}
@@ -528,7 +566,6 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, onOpenAuthModal, o
             </button>
           </div>
         </div>
-
       </div>
     </footer>
   );

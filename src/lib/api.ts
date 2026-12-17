@@ -9,10 +9,14 @@ import {
   AwardItem,
   SystemSettings,
   TelemetryLog,
-  ActiveSession
+  ActiveSession,
+  AnalyticsData,
+  ContactMessage,
+  NewsletterSubscriber,
+  ResearcherSubmission,
+  UserProfile,
+  HomepageContent
 } from '../types';
-import { AnalyticsData, ContactMessage } from './firebaseService';
-import { UserProfile } from './db';
 
 const API_BASE = '/api';
 
@@ -41,16 +45,21 @@ async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
   return response.json();
 }
 
+export interface ApiHealthResponse {
+  status: string;
+  engine?: string;
+  dbPath?: string;
+  dbSizeBytes?: number;
+  tables?: Record<string, number>;
+  service?: string;
+  timestamp: string;
+}
+
 export interface BootstrapResponse {
   success: boolean;
   data: {
     profile: UserProfile;
-    homepageContent: {
-      heroTagline: string;
-      heroDescription: string;
-      announcement: string;
-      featuredVerticals?: TechnicalVertical[];
-    };
+    homepageContent: HomepageContent;
     technicalVerticals: TechnicalVertical[];
     publications: Publication[];
     blogPosts: BlogPost[];
@@ -64,6 +73,8 @@ export interface BootstrapResponse {
     telemetry: TelemetryLog[];
     analytics: AnalyticsData;
     messages: ContactMessage[];
+    subscribers: NewsletterSubscriber[];
+    submissions: ResearcherSubmission[];
   };
 }
 
@@ -81,9 +92,22 @@ export const portfolioApi = {
     return res.data;
   },
 
-  // Health
-  async checkHealth(): Promise<{ status: string; timestamp: string }> {
-    return request('/health');
+  // Health & Search
+  async checkHealth(): Promise<ApiHealthResponse> {
+    return request<ApiHealthResponse>('/health');
+  },
+
+  async searchAll(queryText: string): Promise<{
+    publications: Publication[];
+    blogPosts: BlogPost[];
+    gallery: GalleryItem[];
+  }> {
+    const params = new URLSearchParams({ q: queryText });
+    const res = await request<{
+      success: boolean;
+      data: { publications: Publication[]; blogPosts: BlogPost[]; gallery: GalleryItem[] };
+    }>(`/search?${params.toString()}`);
+    return res.data;
   },
 
   // Profile
@@ -101,13 +125,13 @@ export const portfolioApi = {
   },
 
   // Homepage Content
-  async getHomepage(): Promise<{ heroTagline: string; heroDescription: string; announcement: string }> {
-    const res = await request<{ success: boolean; data: any }>('/homepage');
+  async getHomepage(): Promise<HomepageContent> {
+    const res = await request<{ success: boolean; data: HomepageContent }>('/homepage');
     return res.data;
   },
 
-  async updateHomepage(data: { heroTagline?: string; heroDescription?: string; announcement?: string }): Promise<any> {
-    const res = await request<{ success: boolean; data: any }>('/homepage', {
+  async updateHomepage(data: Partial<HomepageContent>): Promise<HomepageContent> {
+    const res = await request<{ success: boolean; data: HomepageContent }>('/homepage', {
       method: 'PUT',
       body: JSON.stringify(data)
     });
@@ -173,6 +197,14 @@ export const portfolioApi = {
     return res.data;
   },
 
+  async togglePublicationBookmark(id: string, isSavedOffline?: boolean): Promise<Publication> {
+    const res = await request<{ success: boolean; data: Publication }>(`/publications/${id}/bookmark`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isSavedOffline })
+    });
+    return res.data;
+  },
+
   // Blog Posts
   async getBlogPosts(query?: { status?: string; tag?: string; search?: string }): Promise<BlogPost[]> {
     const params = new URLSearchParams();
@@ -213,6 +245,14 @@ export const portfolioApi = {
     const res = await request<{ success: boolean; data: { post: BlogPost; isLiked: boolean } }>(`/blog-posts/${id}/like`, {
       method: 'POST',
       body: JSON.stringify({ userId })
+    });
+    return res.data;
+  },
+
+  async toggleBlogBookmark(id: string, isSavedOffline?: boolean): Promise<BlogPost> {
+    const res = await request<{ success: boolean; data: BlogPost }>(`/blog-posts/${id}/bookmark`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isSavedOffline })
     });
     return res.data;
   },
@@ -264,6 +304,14 @@ export const portfolioApi = {
     const res = await request<{ success: boolean; data: GalleryItem }>(`/gallery/${id}/note`, {
       method: 'POST',
       body: JSON.stringify({ note })
+    });
+    return res.data;
+  },
+
+  async toggleGalleryBookmark(id: string, isSavedOffline?: boolean): Promise<GalleryItem> {
+    const res = await request<{ success: boolean; data: GalleryItem }>(`/gallery/${id}/bookmark`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isSavedOffline })
     });
     return res.data;
   },
@@ -334,6 +382,69 @@ export const portfolioApi = {
     await request(`/messages/${id}`, { method: 'DELETE' });
   },
 
+  // Active Sessions
+  async getSessions(): Promise<ActiveSession[]> {
+    const res = await request<{ success: boolean; data: ActiveSession[] }>('/sessions');
+    return res.data;
+  },
+
+  async addSession(session: Partial<ActiveSession>): Promise<ActiveSession> {
+    const res = await request<{ success: boolean; data: ActiveSession }>('/sessions', {
+      method: 'POST',
+      body: JSON.stringify(session)
+    });
+    return res.data;
+  },
+
+  async deleteSession(id: string): Promise<void> {
+    await request(`/sessions/${id}`, { method: 'DELETE' });
+  },
+
+  // Newsletter Subscribers
+  async getSubscribers(): Promise<NewsletterSubscriber[]> {
+    const res = await request<{ success: boolean; data: NewsletterSubscriber[] }>('/subscribers');
+    return res.data;
+  },
+
+  async addSubscriber(email: string): Promise<{ subscriber: NewsletterSubscriber; alreadyExists: boolean }> {
+    const res = await request<{ success: boolean; alreadyExists: boolean; data: NewsletterSubscriber }>('/subscribers', {
+      method: 'POST',
+      body: JSON.stringify({ email })
+    });
+    return { subscriber: res.data, alreadyExists: Boolean(res.alreadyExists) };
+  },
+
+  async deleteSubscriber(id: string): Promise<void> {
+    await request(`/subscribers/${id}`, { method: 'DELETE' });
+  },
+
+  // Researcher Submissions
+  async getSubmissions(): Promise<ResearcherSubmission[]> {
+    const res = await request<{ success: boolean; data: ResearcherSubmission[] }>('/submissions');
+    return res.data;
+  },
+
+  async addSubmission(submission: Partial<ResearcherSubmission>): Promise<ResearcherSubmission> {
+    const res = await request<{ success: boolean; data: ResearcherSubmission }>('/submissions', {
+      method: 'POST',
+      body: JSON.stringify(submission)
+    });
+    return res.data;
+  },
+
+  async reviewSubmission(
+    id: string,
+    status: 'approved' | 'rejected',
+    notes?: string,
+    reviewedBy?: string
+  ): Promise<ResearcherSubmission> {
+    const res = await request<{ success: boolean; data: ResearcherSubmission }>(`/submissions/${id}/review`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status, notes, reviewedBy })
+    });
+    return res.data;
+  },
+
   // Settings
   async getSettings(): Promise<SystemSettings> {
     const res = await request<{ success: boolean; data: SystemSettings }>('/settings');
@@ -368,13 +479,37 @@ export const portfolioApi = {
     return res.data;
   },
 
+  async saveCareerMilestones(items: CareerMilestone[]): Promise<CareerMilestone[]> {
+    const res = await request<{ success: boolean; data: CareerMilestone[] }>('/career-journey', {
+      method: 'PUT',
+      body: JSON.stringify(items)
+    });
+    return res.data;
+  },
+
   async getAcademic(): Promise<AcademicDegree[]> {
     const res = await request<{ success: boolean; data: AcademicDegree[] }>('/academic-foundation');
     return res.data;
   },
 
+  async saveAcademicFoundation(items: AcademicDegree[]): Promise<AcademicDegree[]> {
+    const res = await request<{ success: boolean; data: AcademicDegree[] }>('/academic-foundation', {
+      method: 'PUT',
+      body: JSON.stringify(items)
+    });
+    return res.data;
+  },
+
   async getAwards(): Promise<AwardItem[]> {
     const res = await request<{ success: boolean; data: AwardItem[] }>('/awards');
+    return res.data;
+  },
+
+  async saveAwards(items: AwardItem[]): Promise<AwardItem[]> {
+    const res = await request<{ success: boolean; data: AwardItem[] }>('/awards', {
+      method: 'PUT',
+      body: JSON.stringify(items)
+    });
     return res.data;
   }
 };

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Home, User, FileText, BookOpen, Image, Activity, Settings } from 'lucide-react';
 import { ActiveTab } from '../types';
+import { useAuth } from '../lib/AuthContext';
 
 interface BottomNavProps {
   activeTab: ActiveTab;
@@ -8,6 +9,8 @@ interface BottomNavProps {
 }
 
 export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, setActiveTab }) => {
+  const { isAdmin } = useAuth();
+
   const tabs = [
     { id: 'home', label: 'Home', icon: Home },
     { id: 'about', label: 'About', icon: User },
@@ -15,7 +18,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, setActiveTab })
     { id: 'blog', label: 'Blog', icon: BookOpen },
     { id: 'gallery', label: 'Gallery', icon: Image },
     { id: 'analytics', label: 'Analytics', icon: Activity },
-    { id: 'settings', label: 'Settings', icon: Settings }
+    ...(isAdmin ? [{ id: 'settings', label: 'Settings', icon: Settings }] : [])
   ];
 
   return (

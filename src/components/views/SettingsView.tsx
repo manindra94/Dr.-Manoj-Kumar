@@ -39,14 +39,22 @@ import {
   PlusCircle,
   FileCode,
   Microscope,
-  BookOpen
+  BookOpen,
+  Sun,
+  Moon,
+  Monitor,
+  Palette,
+  RotateCcw
 } from 'lucide-react';
 import { localDB, StorageState } from '../../lib/db';
 import { useAuth } from '../../lib/AuthContext';
 import { supabaseService, SupabaseHealthStatus } from '../../lib/supabaseService';
-import { SUPABASE_PROJECT_ID, SUPABASE_URL, SUPABASE_ANON_KEY, SupabaseResearcherSubmission } from '../../lib/supabase';
-import { MOCK_ACTIVE_SESSIONS } from '../../data/mockData';
-import { DisplayMode, AccentColor, ActiveTab } from '../../types';
+import { SUPABASE_PROJECT_ID, SUPABASE_URL, SUPABASE_ANON_KEY } from '../../lib/supabase';
+import { DisplayMode, AccentColor, ActiveTab, ResearcherSubmission } from '../../types';
+import { resolveDisplayTheme } from '../../lib/theme';
+import { DEFAULT_SETTINGS } from '../../data/mockData';
+import { EditHomeModal } from '../modals/EditHomeModal';
+import { ManageAboutModal } from '../modals/ManageAboutModal';
 
 interface SettingsViewProps {
   setActiveTab?: (tab: ActiveTab) => void;
@@ -84,22 +92,27 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [sqlCopied, setSqlCopied] = useState(false);
   const [apiKeyCopied, setApiKeyCopied] = useState(false);
 
-  // Researcher Submissions Queue State
-  const [submissions, setSubmissions] = useState<SupabaseResearcherSubmission[]>([]);
+  // Researcher Submissions Queue State & Inline Confirmations
   const [isLoadingSubmissions, setIsLoadingSubmissions] = useState(false);
   const [reviewNoteInput, setReviewNoteInput] = useState<{ [id: string]: string }>({});
+  const [pendingDeleteMessageId, setPendingDeleteMessageId] = useState<string | null>(null);
+  const [pendingDeleteSubscriberId, setPendingDeleteSubscriberId] = useState<string | null>(null);
+  const [showEditHomeModal, setShowEditHomeModal] = useState(false);
+  const [showManageAboutModal, setShowManageAboutModal] = useState(false);
+
+  const submissions = dbState.submissions || [];
 
   useEffect(() => {
     const unsub = localDB.subscribe(setDbState);
-    loadSubmissions();
+    localDB.refreshHealth().catch(() => {});
     return () => unsub();
   }, []);
 
   const loadSubmissions = async () => {
     setIsLoadingSubmissions(true);
     try {
-      const list = await supabaseService.fetchResearcherSubmissions();
-      setSubmissions(list);
+      await localDB.triggerSync();
+      await supabaseService.fetchResearcherSubmissions().catch(() => []);
     } catch (err) {
       console.warn('Load submissions error:', err);
     } finally {
@@ -154,71 +167,63 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setTimeout(() => setApiKeyCopied(false), 2000);
   };
 
-  const handleApproveSubmission = async (sub: SupabaseResearcherSubmission) => {
+  const handleApproveSubmission = async (sub: ResearcherSubmission) => {
     const note = reviewNoteInput[sub.id] || 'Approved and published to laboratory index by administrator.';
     const adminName = user?.displayName || 'Dr. Manoj Kumar (Admin)';
+    const payload = sub.raw_payload || {};
 
-    // 1. Convert to live database item
+    // 1. Convert to live database item in SQLite + Firestore + Supabase
     if (sub.submission_type === 'publication') {
-      const p = sub.raw_payload;
       await localDB.addPublication({
         title: sub.title,
-        type: p.type || 'Journal',
-        year: p.year || new Date().getFullYear(),
-        authors: p.authors || sub.researcher_name,
-        journal: p.journal || 'CSIR-IMMT Laboratory Review',
-        doi: p.doi || undefined,
-        abstract: sub.description || p.abstract || '',
-        tags: Array.isArray(p.tags) ? p.tags : ['Research'],
+        type: payload.type || 'Journal',
+        year: Number(payload.year) || new Date().getFullYear(),
+        authors: payload.authors || sub.researcher_name,
+        journal: payload.journal || payload.target_journal || 'CSIR-IMMT Laboratory Review',
+        doi: payload.doi || undefined,
+        abstract: sub.description || payload.abstract || '',
+        tags: Array.isArray(payload.tags) ? payload.tags : ['Research'],
         citations: 0,
-        url: p.doi ? `https://doi.org/${p.doi}` : 'https://immt.res.in',
-        coverImage: p.coverImage
+        url: payload.doi ? `https://doi.org/${payload.doi}` : 'https://immt.res.in',
+        coverImage: payload.coverImage
       });
     } else if (sub.submission_type === 'blog') {
-      const b = sub.raw_payload;
       await localDB.addBlogPost({
         logCode: `LOG_SUB_${Date.now().toString().slice(-4)}`,
         title: sub.title,
         date: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-        readTime: b.readTime || '4 min read',
-        excerpt: sub.description.slice(0, 160),
-        content: b.content || sub.description,
+        readTime: payload.readTime || '4 MIN',
+        excerpt: (sub.description || payload.content || sub.title).slice(0, 160),
+        content: payload.content || sub.description,
         status: 'PUBLISHED',
-        tags: Array.isArray(b.tags) ? b.tags : ['Lab Dispatch']
+        tags: Array.isArray(payload.tags) ? payload.tags : ['Lab Dispatch'],
+        imageUrl: payload.imageUrl || undefined
       });
     } else if (sub.submission_type === 'gallery') {
-      const g = sub.raw_payload;
       await localDB.addGalleryItem({
         title: sub.title,
-        category: (g.technique || 'Microstructure') as any,
-        imageUrl: g.imageUrl || 'https://images.unsplash.com/photo-1507413245164-6160d8298b31?auto=format&fit=crop&q=80&w=800',
-        description: sub.description || g.caption || 'Micrograph from researcher submission.',
-        scaleBar: g.magnification || '5000x'
+        category: (payload.technique || sub.category || 'Microstructure') as any,
+        imageUrl: payload.imageUrl || 'https://images.unsplash.com/photo-1507413245164-6160d8298b31?auto=format&fit=crop&q=80&w=800',
+        description: sub.description || payload.caption || 'Micrograph from researcher submission.',
+        scaleBar: payload.magnification || '5000x'
       });
     }
 
-    // 2. Mark reviewed in Supabase
-    await supabaseService.reviewResearcherSubmission(sub.id, 'approved', note, adminName);
+    // 2. Mark reviewed across SQLite + Firestore + Supabase
+    await localDB.reviewResearcherSubmission(sub.id, 'approved', note, adminName);
     localDB.addTelemetry(`Approved researcher submission: "${sub.title}" by ${sub.researcher_name}`, 'sync', 'success');
 
-    // Update local state
-    setSubmissions((prev) =>
-      prev.map((s) => (s.id === sub.id ? { ...s, status: 'approved', admin_review_notes: note, reviewed_by: adminName } : s))
-    );
-    setActionNotice(`Submission "${sub.title}" approved and published to live website & Supabase!`);
+    setActionNotice(`Submission "${sub.title}" approved and published to SQLite & cloud!`);
     setTimeout(() => setActionNotice(null), 4000);
   };
 
-  const handleRejectSubmission = async (sub: SupabaseResearcherSubmission) => {
+  const handleRejectSubmission = async (sub: ResearcherSubmission) => {
     const note = reviewNoteInput[sub.id] || 'Submission requires revision before inclusion.';
     const adminName = user?.displayName || 'Dr. Manoj Kumar (Admin)';
 
-    await supabaseService.reviewResearcherSubmission(sub.id, 'rejected', note, adminName);
+    await localDB.reviewResearcherSubmission(sub.id, 'rejected', note, adminName);
     localDB.addTelemetry(`Rejected researcher submission: "${sub.title}"`, 'sync', 'warning');
 
-    setSubmissions((prev) =>
-      prev.map((s) => (s.id === sub.id ? { ...s, status: 'rejected', admin_review_notes: note, reviewed_by: adminName } : s))
-    );
     setActionNotice(`Submission marked as rejected with feedback.`);
     setTimeout(() => setActionNotice(null), 3000);
   };
@@ -257,12 +262,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const handleDeleteMessage = async (id: string) => {
-    if (confirm('Delete this inquiry message from Firebase Firestore?')) {
-      await localDB.deleteMessage(id);
-    }
+    setPendingDeleteMessageId(null);
+    await localDB.deleteMessage(id);
+    setActionNotice('Inquiry message removed from database.');
+    setTimeout(() => setActionNotice(null), 3000);
+  };
+
+  const handleDeleteSubscriber = async (id: string) => {
+    setPendingDeleteSubscriberId(null);
+    await localDB.deleteSubscriber(id);
+    setActionNotice('Newsletter subscriber removed.');
+    setTimeout(() => setActionNotice(null), 3000);
   };
 
   const unreadMessages = dbState.messages ? dbState.messages.filter((m) => m.status === 'UNREAD').length : 0;
+
+  if (!isAdmin) {
+    return null;
+  }
 
   return (
     <div className="space-y-8 pb-20 animate-in fade-in duration-300">
@@ -366,13 +383,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <p className="text-[#c6c6cd] text-[11px]">
                   Taglines, Hero summary, Announcement banner, Key metric counters.
                 </p>
-                <div className="flex gap-2 pt-1">
+                <div className="flex flex-wrap gap-2 pt-1">
                   <button
                     onClick={() => setActiveTab && setActiveTab('home')}
                     className="px-3 py-1.5 rounded bg-[#122131] text-[#2fd9f4] hover:bg-[#1c2b3c]"
                   >
                     Open Home View →
                   </button>
+                  {isAdmin && (
+                    <button
+                      onClick={() => setShowEditHomeModal(true)}
+                      className="px-3 py-1.5 rounded bg-[#ffc640] text-[#051424] font-bold"
+                    >
+                      Edit Home Content
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -385,9 +410,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <span className="text-[10px] bg-[#1c2b3c] px-2 py-0.5 rounded text-[#2fd9f4]">CMS</span>
                 </div>
                 <p className="text-[#c6c6cd] text-[11px]">
-                  Scientist credentials, career milestones, academic foundation & fellowships.
+                  Scientist credentials, career milestones, academic foundation &amp; fellowships.
                 </p>
-                <div className="flex gap-2 pt-1">
+                <div className="flex flex-wrap gap-2 pt-1">
                   <button
                     onClick={() => setActiveTab && setActiveTab('about')}
                     className="px-3 py-1.5 rounded bg-[#122131] text-[#2fd9f4] hover:bg-[#1c2b3c]"
@@ -399,7 +424,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       onClick={onOpenEditProfileModal}
                       className="px-3 py-1.5 rounded bg-[#ffc640] text-[#051424] font-bold"
                     >
-                      Edit Bio
+                      Edit Bio &amp; Contact
+                    </button>
+                  )}
+                  {isAdmin && (
+                    <button
+                      onClick={() => setShowManageAboutModal(true)}
+                      className="px-3 py-1.5 rounded bg-[#2fd9f4] text-[#051424] font-bold"
+                    >
+                      Manage Milestones
                     </button>
                   )}
                 </div>
@@ -551,14 +584,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         : 'bg-[#051424] border-[#273647]'
                     }`}
                   >
-                    <div className="flex items-center justify-between text-[11px]">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-[#ffc640]">{msg.senderName}</span>
-                        <span className="text-[#2fd9f4]">({msg.senderEmail})</span>
-                        {msg.affiliation && <span className="text-slate-400">• {msg.affiliation}</span>}
+                      <div className="flex items-center justify-between text-[11px]">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-[#ffc640]">{msg.name}</span>
+                        <span className="text-[#2fd9f4]">({msg.email})</span>
+                        {(msg.organization || msg.senderRole) && (
+                          <span className="text-slate-400">• {msg.organization || msg.senderRole}</span>
+                        )}
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="text-slate-400">{msg.timestamp}</span>
+                        <span className="text-slate-400">
+                          {msg.createdAt ? new Date(msg.createdAt).toLocaleString() : ''}
+                        </span>
                         <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                           msg.status === 'UNREAD' ? 'bg-[#ffc640] text-[#051424]' : 'bg-[#122131] text-slate-400'
                         }`}>
@@ -568,7 +605,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     </div>
 
                     <div className="text-xs font-bold text-[#d4e4fa] font-serif">
-                      Topic: {msg.topic}
+                      Topic: {msg.subject}
                     </div>
 
                     <p className="text-xs text-slate-300 font-sans leading-relaxed whitespace-pre-line">
@@ -584,12 +621,29 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           Mark as Read
                         </button>
                       )}
-                      <button
-                        onClick={() => handleDeleteMessage(msg.id)}
-                        className="px-3 py-1 rounded bg-red-950/40 text-red-400 hover:bg-red-950/80"
-                      >
-                        Delete
-                      </button>
+                      {pendingDeleteMessageId === msg.id ? (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            onClick={() => handleDeleteMessage(msg.id)}
+                            className="px-2.5 py-1 rounded bg-red-600 hover:bg-red-500 text-white font-bold"
+                          >
+                            Confirm Delete
+                          </button>
+                          <button
+                            onClick={() => setPendingDeleteMessageId(null)}
+                            className="px-2.5 py-1 rounded bg-[#122131] text-slate-300 hover:text-white"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => setPendingDeleteMessageId(msg.id)}
+                          className="px-3 py-1 rounded bg-red-950/40 text-red-400 hover:bg-red-950/80"
+                        >
+                          Delete
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -724,9 +778,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         {/* Extra metadata */}
                         <div className="flex flex-wrap gap-3 pt-2 text-[11px] text-slate-400">
                           <span>Email: <span className="text-[#2fd9f4]">{sub.researcher_email}</span></span>
-                          {sub.target_journal && <span>Journal: <span className="text-[#ffc640]">{sub.target_journal}</span></span>}
-                          {sub.doi && <span>DOI: <span className="text-white font-mono">{sub.doi}</span></span>}
-                          {sub.sample_specs && <span>Sample: <span className="text-white">{sub.sample_specs}</span></span>}
+                          {(sub.raw_payload?.journal || sub.raw_payload?.target_journal) && (
+                            <span>Journal: <span className="text-[#ffc640]">{sub.raw_payload?.journal || sub.raw_payload?.target_journal}</span></span>
+                          )}
+                          {sub.raw_payload?.doi && <span>DOI: <span className="text-white font-mono">{sub.raw_payload.doi}</span></span>}
+                          {sub.raw_payload?.sample_specs && <span>Sample: <span className="text-white">{sub.raw_payload.sample_specs}</span></span>}
                         </div>
 
                         {/* Admin review notes history */}
@@ -962,7 +1018,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   >
                     <div className="truncate flex-1">
                       <div className="font-bold text-[#d4e4fa] truncate">{post.title}</div>
-                      <div className="text-slate-400 text-[11px]">{post.date} • {post.author} • {post.readTime}</div>
+                      <div className="text-slate-400 text-[11px]">{post.date} • {post.logCode} • {post.status} • {post.readTime}</div>
                     </div>
                     <div className="flex items-center gap-2">
                       <span className="text-emerald-400 text-[10px] font-bold uppercase">SUPABASE SYNCED</span>
@@ -1005,7 +1061,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       <img src={item.imageUrl} alt={item.title} className="w-9 h-9 rounded object-cover border border-[#273647]" />
                       <div className="truncate">
                         <div className="font-bold text-[#d4e4fa] truncate">{item.title}</div>
-                        <div className="text-slate-400 text-[11px]">{item.technique} • {item.sampleType} ({item.magnification})</div>
+                        <div className="text-slate-400 text-[11px]">
+                          {item.category}{item.figureNo ? ` • ${item.figureNo}` : ''}{item.scaleBar ? ` (${item.scaleBar})` : ''}
+                        </div>
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
@@ -1132,6 +1190,105 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </div>
 
+            {/* SQLite Database Engine Diagnostics */}
+            <div className="p-4 rounded-xl bg-[#051424] border border-[#2fd9f4]/30 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className={`w-2.5 h-2.5 rounded-full ${dbState.sqliteConnected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`} />
+                  <h3 className="font-bold text-sm font-serif text-[#d4e4fa]">
+                    SQLite Database Engine ({dbState.apiHealth?.engine || 'node:sqlite'})
+                  </h3>
+                </div>
+                <button
+                  onClick={() => localDB.refreshHealth()}
+                  className="px-3 py-1 rounded bg-[#122131] border border-[#273647] text-[#2fd9f4] hover:border-[#2fd9f4] flex items-center gap-1"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  <span>Refresh Health</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
+                <div className="p-2.5 rounded-lg bg-[#122131] border border-[#273647]">
+                  <div className="text-slate-400">SQLite Status</div>
+                  <div className={`font-bold mt-0.5 ${dbState.sqliteConnected ? 'text-emerald-400' : 'text-amber-400'}`}>
+                    {dbState.sqliteConnected ? 'CONNECTED (WAL MODE)' : 'LOCAL CACHE FALLBACK'}
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-lg bg-[#122131] border border-[#273647] truncate">
+                  <div className="text-slate-400">Database File Path</div>
+                  <div className="text-[#ffc640] font-bold mt-0.5 truncate">{dbState.apiHealth?.dbPath || 'data/portfolio.db'}</div>
+                </div>
+                <div className="p-2.5 rounded-lg bg-[#122131] border border-[#273647]">
+                  <div className="text-slate-400">Storage Footprint</div>
+                  <div className="text-[#2fd9f4] font-bold mt-0.5">
+                    {dbState.apiHealth?.dbSizeBytes ? `${Math.max(1, Math.round(dbState.apiHealth.dbSizeBytes / 1024))} KB` : 'Initializing...'}
+                  </div>
+                </div>
+              </div>
+
+              {dbState.apiHealth?.tables && (
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-1">
+                  {Object.entries(dbState.apiHealth.tables).map(([tableName, rowCount]) => (
+                    <div key={tableName} className="p-2 rounded bg-[#122131] border border-[#273647] flex items-center justify-between text-[11px]">
+                      <span className="text-slate-400 truncate pr-1">{tableName}</span>
+                      <span className="text-[#d4e4fa] font-bold">{rowCount}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Newsletter Subscribers Manager */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-mono text-[#ffc640] font-bold uppercase">
+                  Newsletter Dispatch Subscribers ({(dbState.subscribers || []).length})
+                </h3>
+              </div>
+              <div className="p-3 rounded-xl bg-[#051424] border border-[#273647] space-y-2 max-h-52 overflow-y-auto text-[11px]">
+                {(dbState.subscribers || []).length === 0 ? (
+                  <div className="text-slate-400 text-center py-4">No newsletter subscribers yet.</div>
+                ) : (
+                  (dbState.subscribers || []).map((sub) => (
+                    <div key={sub.id} className="flex items-center justify-between gap-2 py-1.5 px-2 rounded bg-[#122131] border border-[#1c2b3c]">
+                      <div className="truncate">
+                        <span className="text-[#d4e4fa] font-bold">{sub.email}</span>
+                        <span className="text-slate-400 ml-2">• {sub.status}</span>
+                        {sub.subscribedAt && (
+                          <span className="text-slate-500 ml-2">({new Date(sub.subscribedAt).toLocaleDateString()})</span>
+                        )}
+                      </div>
+                      {pendingDeleteSubscriberId === sub.id ? (
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            onClick={() => handleDeleteSubscriber(sub.id)}
+                            className="px-2 py-0.5 rounded bg-rose-600 text-white font-bold"
+                          >
+                            Confirm
+                          </button>
+                          <button
+                            onClick={() => setPendingDeleteSubscriberId(null)}
+                            className="px-2 py-0.5 rounded bg-[#1c2b3c] text-slate-300"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => setPendingDeleteSubscriberId(sub.id)}
+                          className="p-1 rounded text-rose-400 hover:bg-rose-950/50 shrink-0"
+                          title="Remove subscriber"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
             {/* Telemetry Log */}
             <div className="space-y-2">
               <h3 className="text-xs font-mono text-[#d4e4fa] font-bold uppercase">
@@ -1204,23 +1361,40 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             {/* Active Terminals & Sessions */}
             <div className="space-y-3 pt-2">
               <h3 className="text-xs font-mono text-[#d4e4fa] font-bold uppercase">
-                Active Terminals & Sessions ({MOCK_ACTIVE_SESSIONS.length})
+                Active Terminals & Sessions ({(dbState.sessions || []).length})
               </h3>
 
               <div className="space-y-2">
-                {MOCK_ACTIVE_SESSIONS.map((sess) => (
+                {(dbState.sessions || []).map((sess) => (
                   <div
                     key={sess.id}
-                    className="p-3 rounded-xl bg-[#051424] border border-[#273647] flex items-center justify-between text-xs font-mono"
+                    className="p-3 rounded-xl bg-[#051424] border border-[#273647] flex flex-wrap items-center justify-between gap-2 text-xs font-mono"
                   >
                     <div className="flex items-center gap-2">
                       <Smartphone className="w-4 h-4 text-[#ffc640]" />
                       <div>
-                        <div className="text-[#d4e4fa] font-bold">{sess.device}</div>
+                        <div className="text-[#d4e4fa] font-bold flex items-center gap-2">
+                          <span>{sess.device}</span>
+                          {sess.isCurrent && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-950/60 border border-emerald-500/40 text-emerald-400 text-[10px]">
+                              CURRENT
+                            </span>
+                          )}
+                        </div>
                         <div className="text-slate-400">{sess.location} • IP: {sess.ip}</div>
                       </div>
                     </div>
-                    <span className="text-[#2fd9f4]">{sess.authorizedAt}</span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[#2fd9f4]">{sess.authorizedAt}</span>
+                      {!sess.isCurrent && (
+                        <button
+                          onClick={() => localDB.deleteSession(sess.id)}
+                          className="px-2.5 py-1 rounded bg-rose-950/50 border border-rose-700/50 text-rose-300 hover:bg-rose-900/70 font-bold text-[11px]"
+                        >
+                          Revoke
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -1266,49 +1440,226 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       {/* TAB 7: PREFERENCES & THEME */}
       {activeSection === 'preferences' && (
-        <div className="p-6 rounded-2xl bg-[#122131] border border-[#1c2b3c] space-y-4 shadow-xl">
-          <h2 className="text-lg font-serif font-bold text-[#d4e4fa]">UI & Theme Customization</h2>
-
-          <div className="space-y-4 text-xs font-mono">
+        <div className="p-6 rounded-2xl bg-[#122131] border border-[#1c2b3c] space-y-6 shadow-xl">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1c2b3c] pb-4">
             <div>
-              <label className="text-[#c6c6cd] block mb-2">Display Theme Mode</label>
-              <div className="flex gap-2">
-                {(['dark', 'light', 'system'] as DisplayMode[]).map((mode) => (
-                  <button
-                    key={mode}
-                    onClick={() => localDB.updateSettings({ displayMode: mode })}
-                    className={`px-4 py-2 rounded-lg border uppercase ${
-                      dbState.settings.displayMode === mode
-                        ? 'bg-[#ffc640] text-[#051424] font-bold border-[#ffc640]'
-                        : 'bg-[#051424] border-[#273647] text-[#c6c6cd]'
-                    }`}
-                  >
-                    {mode}
-                  </button>
-                ))}
+              <h2 className="text-lg font-serif font-bold text-[#d4e4fa] flex items-center gap-2">
+                <Palette className="w-5 h-5 text-[#ffc640]" />
+                <span>UI &amp; Theme Customization</span>
+              </h2>
+              <p className="text-xs text-[#c6c6cd] mt-0.5 font-sans">
+                Customize display mode, primary accent palette, typography scale, contrast, and card density across all pages.
+              </p>
+            </div>
+            <button
+              onClick={() => {
+                localDB.updateSettings({
+                  displayMode: DEFAULT_SETTINGS.displayMode,
+                  accentColor: DEFAULT_SETTINGS.accentColor,
+                  typographyScale: DEFAULT_SETTINGS.typographyScale,
+                  highContrast: DEFAULT_SETTINGS.highContrast,
+                  compactCards: false
+                });
+                setActionNotice('Theme & UI preferences restored to default settings.');
+                setTimeout(() => setActionNotice(null), 3000);
+              }}
+              className="px-3 py-1.5 rounded-lg bg-[#051424] border border-[#273647] hover:border-[#ffc640] text-xs font-mono text-[#c6c6cd] hover:text-[#ffc640] flex items-center gap-1.5 transition-colors"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Reset Defaults</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-xs font-mono">
+            {/* Display Mode */}
+            <div className="p-4 rounded-xl bg-[#051424] border border-[#273647] space-y-3">
+              <div className="flex items-center justify-between">
+                <label className="text-[#d4e4fa] font-bold uppercase tracking-wider">Display Theme Mode</label>
+                <span className="text-[10px] px-2 py-0.5 rounded bg-[#1c2b3c] text-[#2fd9f4] uppercase">
+                  Active: {resolveDisplayTheme(dbState.settings.displayMode)}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {([
+                  { id: 'dark', label: 'Dark', icon: Moon },
+                  { id: 'light', label: 'Light', icon: Sun },
+                  { id: 'system', label: 'System', icon: Monitor }
+                ] as const).map((mode) => {
+                  const ModeIcon = mode.icon;
+                  const active = dbState.settings.displayMode === mode.id;
+                  return (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => {
+                        localDB.updateSettings({ displayMode: mode.id as DisplayMode });
+                        setActionNotice(`Display mode updated to ${mode.label}.`);
+                        setTimeout(() => setActionNotice(null), 2500);
+                      }}
+                      className={`px-3 py-2.5 rounded-lg border uppercase flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                        active
+                          ? 'bg-[#ffc640] text-[#051424] font-bold border-[#ffc640] shadow'
+                          : 'bg-[#122131] border-[#273647] text-[#c6c6cd] hover:border-[#ffc640]'
+                      }`}
+                    >
+                      <ModeIcon className="w-3.5 h-3.5" />
+                      <span>{mode.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-            <div>
-              <label className="text-[#c6c6cd] block mb-2">Primary Accent Color</label>
-              <div className="flex gap-2">
-                {(['gold', 'cyan', 'green', 'purple'] as AccentColor[]).map((col) => (
-                  <button
-                    key={col}
-                    onClick={() => localDB.updateSettings({ accentColor: col })}
-                    className={`px-4 py-2 rounded-lg border uppercase ${
-                      dbState.settings.accentColor === col
-                        ? 'bg-[#2fd9f4] text-[#051424] font-bold border-[#2fd9f4]'
-                        : 'bg-[#051424] border-[#273647] text-[#c6c6cd]'
-                    }`}
-                  >
-                    {col}
-                  </button>
-                ))}
+            {/* Primary Accent Color */}
+            <div className="p-4 rounded-xl bg-[#051424] border border-[#273647] space-y-3">
+              <div className="flex items-center justify-between">
+                <label className="text-[#d4e4fa] font-bold uppercase tracking-wider">Primary Accent Color</label>
+                <span className="text-[10px] px-2 py-0.5 rounded bg-[#1c2b3c] text-[#ffc640] uppercase">
+                  {dbState.settings.accentColor}
+                </span>
               </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {([
+                  { id: 'gold', label: 'Gold', swatch: '#ffc640' },
+                  { id: 'cyan', label: 'Cyan', swatch: '#2fd9f4' },
+                  { id: 'green', label: 'Green', swatch: '#34d399' },
+                  { id: 'purple', label: 'Purple', swatch: '#a78bfa' }
+                ] as const).map((col) => {
+                  const active = dbState.settings.accentColor === col.id;
+                  return (
+                    <button
+                      key={col.id}
+                      type="button"
+                      onClick={() => {
+                        localDB.updateSettings({ accentColor: col.id as AccentColor });
+                        setActionNotice(`Accent palette switched to ${col.label}.`);
+                        setTimeout(() => setActionNotice(null), 2500);
+                      }}
+                      className={`px-3 py-2.5 rounded-lg border uppercase flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                        active
+                          ? 'bg-[#2fd9f4] text-[#051424] font-bold border-[#2fd9f4] shadow'
+                          : 'bg-[#122131] border-[#273647] text-[#c6c6cd] hover:border-[#2fd9f4]'
+                      }`}
+                    >
+                      <span
+                        data-swatch="true"
+                        className="w-3 h-3 rounded-full border border-black/30 shrink-0"
+                        style={{ backgroundColor: col.swatch }}
+                      />
+                      <span>{col.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Typography Scale */}
+            <div className="p-4 rounded-xl bg-[#051424] border border-[#273647] space-y-3">
+              <div className="flex items-center justify-between">
+                <label className="text-[#d4e4fa] font-bold uppercase tracking-wider">Typography Scale</label>
+                <span className="text-[10px] px-2 py-0.5 rounded bg-[#1c2b3c] text-[#2fd9f4]">
+                  {dbState.settings.typographyScale || 100}%
+                </span>
+              </div>
+              <div className="grid grid-cols-4 gap-2">
+                {[90, 100, 110, 120].map((scale) => {
+                  const active = (dbState.settings.typographyScale || 100) === scale;
+                  return (
+                    <button
+                      key={scale}
+                      type="button"
+                      onClick={() => {
+                        localDB.updateSettings({ typographyScale: scale });
+                        setActionNotice(`Interface text scale set to ${scale}%.`);
+                        setTimeout(() => setActionNotice(null), 2500);
+                      }}
+                      className={`px-2 py-2 rounded-lg border transition-all cursor-pointer ${
+                        active
+                          ? 'bg-[#ffc640] text-[#051424] font-bold border-[#ffc640]'
+                          : 'bg-[#122131] border-[#273647] text-[#c6c6cd] hover:border-[#ffc640]'
+                      }`}
+                    >
+                      {scale}%
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Accessibility Contrast & Card Density */}
+            <div className="p-4 rounded-xl bg-[#051424] border border-[#273647] space-y-3">
+              <label className="text-[#d4e4fa] font-bold uppercase tracking-wider block">
+                Readability &amp; Layout Density
+              </label>
+
+              <label className="flex items-center justify-between p-2.5 rounded-lg bg-[#122131] border border-[#273647] cursor-pointer">
+                <div>
+                  <div className="text-[#d4e4fa] font-bold">High Contrast Borders &amp; Text</div>
+                  <div className="text-[11px] text-slate-400">Stronger foreground contrast and crisper panel outlines</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={Boolean(dbState.settings.highContrast)}
+                  onChange={(e) => {
+                    localDB.updateSettings({ highContrast: e.target.checked });
+                    setActionNotice(`High contrast ${e.target.checked ? 'enabled' : 'disabled'}.`);
+                    setTimeout(() => setActionNotice(null), 2500);
+                  }}
+                  className="w-4 h-4 accent-[#ffc640]"
+                />
+              </label>
+
+              <label className="flex items-center justify-between p-2.5 rounded-lg bg-[#122131] border border-[#273647] cursor-pointer">
+                <div>
+                  <div className="text-[#d4e4fa] font-bold">Compact Laboratory Cards</div>
+                  <div className="text-[11px] text-slate-400">Tighter card padding for higher information density</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={Boolean(dbState.settings.compactCards)}
+                  onChange={(e) => {
+                    localDB.updateSettings({ compactCards: e.target.checked });
+                    setActionNotice(`Compact card density ${e.target.checked ? 'enabled' : 'disabled'}.`);
+                    setTimeout(() => setActionNotice(null), 2500);
+                  }}
+                  className="w-4 h-4 accent-[#2fd9f4]"
+                />
+              </label>
             </div>
           </div>
+
+          {/* Live Preview Banner */}
+          <div className="p-4 rounded-xl bg-[#051424] border border-[#ffc640]/40 flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-1">
+              <div className="text-xs font-mono uppercase text-[#ffc640] font-bold flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Live Theme Preview</span>
+              </div>
+              <p className="text-xs text-[#c6c6cd] font-sans">
+                Mode: <strong className="text-[#d4e4fa] uppercase">{resolveDisplayTheme(dbState.settings.displayMode)}</strong> ({dbState.settings.displayMode}) • Accent: <strong className="text-[#ffc640] uppercase">{dbState.settings.accentColor}</strong> • Scale: <strong className="text-[#2fd9f4]">{dbState.settings.typographyScale || 100}%</strong>
+              </p>
+            </div>
+            <span className="px-3 py-1.5 rounded-lg bg-[#ffc640] text-[#051424] font-mono text-xs font-bold">
+              Theme Active
+            </span>
+          </div>
         </div>
+      )}
+
+      {showEditHomeModal && (
+        <EditHomeModal
+          isOpen={showEditHomeModal}
+          onClose={() => setShowEditHomeModal(false)}
+          currentState={dbState}
+        />
+      )}
+
+      {showManageAboutModal && (
+        <ManageAboutModal
+          isOpen={showManageAboutModal}
+          onClose={() => setShowManageAboutModal(false)}
+          currentState={dbState}
+        />
       )}
     </div>
   );

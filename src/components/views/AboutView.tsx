@@ -3,8 +3,6 @@ import {
   Download,
   Mail,
   Award,
-  BookOpen,
-  Briefcase,
   GraduationCap,
   Microscope,
   Flame,
@@ -12,16 +10,17 @@ import {
   Building,
   Edit3,
   Plus,
-  ShieldCheck,
   Trash2,
-  Sparkles,
   Upload,
   Camera,
   CheckCircle2,
-  Image as ImageIcon
+  AlertCircle,
+  Cpu,
+  Layers
 } from 'lucide-react';
 import { localDB, StorageState } from '../../lib/db';
 import { useAuth } from '../../lib/AuthContext';
+import { ResearchExpertiseItem } from '../../types';
 import { ManageAboutModal } from '../modals/ManageAboutModal';
 
 interface AboutViewProps {
@@ -29,12 +28,41 @@ interface AboutViewProps {
   onOpenEditProfileModal: () => void;
 }
 
+const DEFAULT_EXPERTISE: ResearchExpertiseItem[] = [
+  {
+    id: 'exp-1',
+    title: 'Additive Manufacturing',
+    description: 'In-depth study of process-structure-properties in metal AM components (DED, SLM, SLS).',
+    icon: 'flame'
+  },
+  {
+    id: 'exp-2',
+    title: 'Microstructural Analysis',
+    description: 'Advanced characterization using SEM, TEM, EBSD, and XRD crystal orientation mapping.',
+    icon: 'microscope'
+  },
+  {
+    id: 'exp-3',
+    title: 'Laser Processing',
+    description: 'Thermal fusion dynamics and precision laser material interaction kinetics.',
+    icon: 'cpu'
+  },
+  {
+    id: 'exp-4',
+    title: 'Failure Analysis',
+    description: 'Root cause analysis of structural and mechanical failures in extreme aerospace alloys.',
+    icon: 'search'
+  }
+];
+
 export const AboutView: React.FC<AboutViewProps> = ({ onOpenContactModal, onOpenEditProfileModal }) => {
   const [dbState, setDbState] = useState<StorageState>(localDB.getState());
   const [showManageModal, setShowManageModal] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadSuccess, setUploadSuccess] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{ type: 'career' | 'degree' | 'award'; index: number } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { isAdmin } = useAuth();
 
@@ -43,17 +71,18 @@ export const AboutView: React.FC<AboutViewProps> = ({ onOpenContactModal, onOpen
   }, []);
 
   const handleImageFile = (file: File) => {
+    setUploadError(null);
     if (!file.type.startsWith('image/')) {
-      alert('Please upload a valid image file (PNG, JPG, WebP, etc.).');
+      setUploadError('Please upload a valid image file (PNG, JPG, WebP, etc.).');
       return;
     }
 
     setIsUploading(true);
     const reader = new FileReader();
-    reader.onload = (e) => {
+    reader.onload = async (e) => {
       const result = e.target?.result as string;
       if (result) {
-        localDB.updateProfile({ avatarUrl: result });
+        await localDB.updateProfile({ avatarUrl: result });
         setIsUploading(false);
         setUploadSuccess(true);
         setTimeout(() => setUploadSuccess(false), 3500);
@@ -61,7 +90,7 @@ export const AboutView: React.FC<AboutViewProps> = ({ onOpenContactModal, onOpen
     };
     reader.onerror = () => {
       setIsUploading(false);
-      alert('Failed to read image file. Please try again.');
+      setUploadError('Failed to read image file. Please try again.');
     };
     reader.readAsDataURL(file);
   };
@@ -99,9 +128,37 @@ export const AboutView: React.FC<AboutViewProps> = ({ onOpenContactModal, onOpen
   };
 
   const { profile, careerJourney, academicFoundation, awards } = dbState;
+  const expertiseItems =
+    profile.researchExpertise && profile.researchExpertise.length > 0
+      ? profile.researchExpertise
+      : DEFAULT_EXPERTISE;
+  const affiliationItems =
+    profile.affiliations && profile.affiliations.length > 0
+      ? profile.affiliations
+      : [
+          `${profile.institution}, ${profile.title}`,
+          profile.department,
+          'Council of Scientific & Industrial Research (CSIR) Senior Scientist'
+        ];
+
+  const renderExpertiseIcon = (icon: string, index: number) => {
+    const colorClass = index % 2 === 0 ? 'text-[#ffc640]' : 'text-[#2fd9f4]';
+    switch (icon) {
+      case 'microscope':
+        return <Microscope className={`w-5 h-5 ${colorClass} shrink-0 mt-0.5`} />;
+      case 'search':
+        return <Search className={`w-5 h-5 ${colorClass} shrink-0 mt-0.5`} />;
+      case 'cpu':
+        return <Cpu className={`w-5 h-5 ${colorClass} shrink-0 mt-0.5`} />;
+      case 'layers':
+        return <Layers className={`w-5 h-5 ${colorClass} shrink-0 mt-0.5`} />;
+      case 'flame':
+      default:
+        return <Flame className={`w-5 h-5 ${colorClass} shrink-0 mt-0.5`} />;
+    }
+  };
 
   const handleDownloadCV = () => {
-    // Generate downloadable formatted text / curriculum vitae
     const cvText = `
 CURRICULUM VITAE
 ${profile.name.toUpperCase()}
@@ -111,15 +168,15 @@ ${profile.institution}
 
 ==================================================
 ACADEMIC FOUNDATION:
-${academicFoundation.map(a => `• ${a.period}: ${a.degree} - ${a.institution}\n  ${a.description}`).join('\n\n')}
+${academicFoundation.map((a) => `• ${a.period}: ${a.degree} - ${a.institution}\n  ${a.description}`).join('\n\n')}
 
 ==================================================
 CAREER TRAJECTORY:
-${careerJourney.map(c => `• ${c.period}: ${c.title} @ ${c.institution}\n  ${c.description}`).join('\n\n')}
+${careerJourney.map((c) => `• ${c.period}: ${c.title} @ ${c.institution}\n  ${c.description}`).join('\n\n')}
 
 ==================================================
 HONORS & AWARDS:
-${awards.map(aw => `• ${aw.year}: ${aw.title}\n  ${aw.description}`).join('\n\n')}
+${awards.map((aw) => `• ${aw.year}: ${aw.title}\n  ${aw.description}`).join('\n\n')}
 
 ==================================================
 KEY RESEARCH VERTICALS & SPECIALIZATIONS:
@@ -133,30 +190,40 @@ ResearchGate: ${profile.links.researchGate}
 CSIR-IMMT Portal: ${profile.links.csirProfile}
     `.trim();
 
+    const safeFileName = profile.name.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '') || 'Scientist';
     const blob = new Blob([cvText], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `CV_Dr_Manoj_Kumar_CSIR_IMMT.txt`;
+    link.download = `CV_${safeFileName}_CSIR_IMMT.txt`;
     link.click();
     URL.revokeObjectURL(url);
   };
 
   const handleDeleteCareerItem = async (index: number) => {
-    if (confirm('Are you sure you want to remove this career milestone from Firebase?')) {
+    if (pendingDelete?.type === 'career' && pendingDelete.index === index) {
       await localDB.deleteCareerMilestone(index);
+      setPendingDelete(null);
+    } else {
+      setPendingDelete({ type: 'career', index });
     }
   };
 
   const handleDeleteDegreeItem = async (index: number) => {
-    if (confirm('Are you sure you want to remove this academic degree from Firebase?')) {
+    if (pendingDelete?.type === 'degree' && pendingDelete.index === index) {
       await localDB.deleteAcademicDegree(index);
+      setPendingDelete(null);
+    } else {
+      setPendingDelete({ type: 'degree', index });
     }
   };
 
   const handleDeleteAwardItem = async (index: number) => {
-    if (confirm('Are you sure you want to remove this award from Firebase?')) {
+    if (pendingDelete?.type === 'award' && pendingDelete.index === index) {
       await localDB.deleteAward(index);
+      setPendingDelete(null);
+    } else {
+      setPendingDelete({ type: 'award', index });
     }
   };
 
@@ -266,11 +333,11 @@ CSIR-IMMT Portal: ${profile.links.csirProfile}
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#051424] via-transparent to-transparent opacity-80" />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent opacity-90 pointer-events-none" />
 
-              {/* Admin Overlay: Drag and Drop / Quick Upload */}
+              {/* Admin Overlay */}
               {isAdmin && (
-                <div className="absolute inset-0 bg-[#051424]/60 backdrop-blur-[2px] opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center p-4 text-center">
+                <div className="absolute inset-0 bg-black/65 backdrop-blur-[2px] opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center p-4 text-center">
                   <div className="space-y-2">
                     <button
                       type="button"
@@ -281,8 +348,8 @@ CSIR-IMMT Portal: ${profile.links.csirProfile}
                       <Camera className="w-4 h-4" />
                       <span>{isUploading ? 'Uploading...' : 'Upload New Photo'}</span>
                     </button>
-                    <p className="text-[11px] font-mono text-[#d4e4fa]/80">
-                      or drag & drop an image here
+                    <p data-photo-text="true" className="text-[11px] font-mono text-slate-100">
+                      or drag &amp; drop an image here
                     </p>
                   </div>
                 </div>
@@ -290,22 +357,25 @@ CSIR-IMMT Portal: ${profile.links.csirProfile}
 
               {/* Dragging Active Overlay */}
               {isDragging && (
-                <div className="absolute inset-0 bg-[#051424]/90 border-2 border-dashed border-[#ffc640] rounded-xl flex flex-col items-center justify-center p-4 text-center z-20">
+                <div className="absolute inset-0 bg-black/85 border-2 border-dashed border-[#ffc640] rounded-xl flex flex-col items-center justify-center p-4 text-center z-20">
                   <Upload className="w-8 h-8 text-[#ffc640] animate-bounce mb-2" />
-                  <span className="font-mono text-xs font-bold text-[#ffc640]">
+                  <span data-photo-text="true" className="font-mono text-xs font-bold text-[#ffc640]">
                     Drop image file to update profile portrait
                   </span>
                 </div>
               )}
 
-              {/* Bottom Caption on Portrait */}
-              <div className="absolute bottom-4 left-4 right-4 text-xs font-mono text-[#d4e4fa] z-10 pointer-events-none">
-                <div className="text-[#ffc640] font-bold text-sm font-serif">{profile.name}</div>
-                <div className="text-[#c6c6cd]">{profile.title}, {profile.institution}</div>
+              {/* Bottom Caption */}
+              <div className="absolute bottom-4 left-4 right-4 text-xs font-mono z-10 pointer-events-none">
+                <div data-photo-text="true" className="text-[#ffc640] font-bold text-sm font-serif drop-shadow">
+                  {profile.name}
+                </div>
+                <div data-photo-text="true" className="text-slate-100 drop-shadow">
+                  {profile.title}, {profile.institution}
+                </div>
               </div>
             </div>
 
-            {/* Admin Action Bar below Photo */}
             {isAdmin && (
               <div className="mt-3 pt-3 border-t border-[#1c2b3c] flex flex-wrap items-center justify-between gap-2">
                 <button
@@ -330,7 +400,13 @@ CSIR-IMMT Portal: ${profile.links.csirProfile}
             )}
           </div>
 
-          {/* Upload Success Feedback */}
+          {uploadError && (
+            <div className="p-3 rounded-xl bg-red-950/60 border border-red-700/60 text-red-300 font-mono text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+              <span>{uploadError}</span>
+            </div>
+          )}
+
           {uploadSuccess && (
             <div className="p-3 rounded-xl bg-emerald-950/60 border border-emerald-700/60 text-emerald-300 font-mono text-xs flex items-center gap-2 animate-in fade-in slide-in-from-top-1">
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -339,50 +415,32 @@ CSIR-IMMT Portal: ${profile.links.csirProfile}
           )}
         </div>
 
-        {/* Expertise List & Stats */}
+        {/* Dynamic Expertise List & Stats */}
         <div className="space-y-4">
-          <h2 className="text-2xl font-bold font-serif text-[#d4e4fa]">Research Expertise</h2>
+          <div className="flex items-center justify-between">
+            <h2 className="text-2xl font-bold font-serif text-[#d4e4fa]">Research Expertise</h2>
+            {isAdmin && (
+              <button
+                onClick={() => setShowManageModal(true)}
+                className="text-xs font-mono text-[#ffc640] hover:underline"
+              >
+                Edit Expertise
+              </button>
+            )}
+          </div>
 
           <div className="space-y-3">
-            <div className="p-3.5 rounded-xl bg-[#122131] border border-[#1c2b3c] flex items-start gap-3">
-              <Flame className="w-5 h-5 text-[#ffc640] shrink-0 mt-0.5" />
-              <div>
-                <h3 className="font-bold font-serif text-sm text-[#d4e4fa]">Additive Manufacturing</h3>
-                <p className="text-xs text-[#c6c6cd] mt-0.5 leading-relaxed">
-                  In-depth study of process-structure-properties in metal AM components (DED, SLM, SLS).
-                </p>
+            {expertiseItems.map((exp, idx) => (
+              <div key={exp.id || idx} className="p-3.5 rounded-xl bg-[#122131] border border-[#1c2b3c] flex items-start gap-3">
+                {renderExpertiseIcon(exp.icon, idx)}
+                <div>
+                  <h3 className="font-bold font-serif text-sm text-[#d4e4fa]">{exp.title}</h3>
+                  <p className="text-xs text-[#c6c6cd] mt-0.5 leading-relaxed">
+                    {exp.description}
+                  </p>
+                </div>
               </div>
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-[#122131] border border-[#1c2b3c] flex items-start gap-3">
-              <Microscope className="w-5 h-5 text-[#2fd9f4] shrink-0 mt-0.5" />
-              <div>
-                <h3 className="font-bold font-serif text-sm text-[#d4e4fa]">Microstructural Analysis</h3>
-                <p className="text-xs text-[#c6c6cd] mt-0.5 leading-relaxed">
-                  Advanced characterization using SEM, TEM, EBSD, and XRD crystal orientation mapping.
-                </p>
-              </div>
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-[#122131] border border-[#1c2b3c] flex items-start gap-3">
-              <Flame className="w-5 h-5 text-[#ffc640] shrink-0 mt-0.5" />
-              <div>
-                <h3 className="font-bold font-serif text-sm text-[#d4e4fa]">Laser Processing</h3>
-                <p className="text-xs text-[#c6c6cd] mt-0.5 leading-relaxed">
-                  Thermal fusion dynamics and precision laser material interaction kinetics.
-                </p>
-              </div>
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-[#122131] border border-[#1c2b3c] flex items-start gap-3">
-              <Search className="w-5 h-5 text-[#2fd9f4] shrink-0 mt-0.5" />
-              <div>
-                <h3 className="font-bold font-serif text-sm text-[#d4e4fa]">Failure Analysis</h3>
-                <p className="text-xs text-[#c6c6cd] mt-0.5 leading-relaxed">
-                  Root cause analysis of structural and mechanical failures in extreme aerospace alloys.
-                </p>
-              </div>
-            </div>
+            ))}
           </div>
 
           {/* Mini Stats */}
@@ -399,25 +457,29 @@ CSIR-IMMT Portal: ${profile.links.csirProfile}
         </div>
       </section>
 
-      {/* Affiliations Sector */}
+      {/* Dynamic Affiliations Sector */}
       <section className="rounded-2xl bg-[#122131] border border-[#1c2b3c] p-6 space-y-3 shadow-xl">
-        <h2 className="text-xl font-bold font-serif text-[#d4e4fa] flex items-center gap-2">
-          <Building className="w-5 h-5 text-[#ffc640]" />
-          <span>Affiliations & Credentials</span>
-        </h2>
+        <div className="flex items-center justify-between">
+          <h2 className="text-xl font-bold font-serif text-[#d4e4fa] flex items-center gap-2">
+            <Building className="w-5 h-5 text-[#ffc640]" />
+            <span>Affiliations & Credentials</span>
+          </h2>
+          {isAdmin && (
+            <button
+              onClick={() => setShowManageModal(true)}
+              className="text-xs font-mono text-[#ffc640] hover:underline"
+            >
+              Edit Affiliations
+            </button>
+          )}
+        </div>
         <ul className="space-y-2 text-xs font-mono text-[#c6c6cd]">
-          <li className="flex items-center gap-2">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#ffc640]" />
-            {profile.institution}, {profile.title}
-          </li>
-          <li className="flex items-center gap-2">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#2fd9f4]" />
-            {profile.department}
-          </li>
-          <li className="flex items-center gap-2">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#ffc640]" />
-            Council of Scientific & Industrial Research (CSIR) Senior Scientist
-          </li>
+          {affiliationItems.map((aff, i) => (
+            <li key={i} className="flex items-center gap-2">
+              <span className={`w-1.5 h-1.5 rounded-full ${i % 2 === 0 ? 'bg-[#ffc640]' : 'bg-[#2fd9f4]'}`} />
+              <span>{aff}</span>
+            </li>
+          ))}
         </ul>
       </section>
 
@@ -440,28 +502,46 @@ CSIR-IMMT Portal: ${profile.links.csirProfile}
         </div>
 
         <div className="relative pl-6 border-l-2 border-[#1c2b3c] space-y-6">
-          {careerJourney.map((item, idx) => (
-            <div key={idx} className="relative group">
-              <div className={`absolute -left-[31px] top-1.5 w-4 h-4 rounded-full border-2 ${
-                item.isCurrent ? 'bg-[#ffc640] border-[#051424]' : 'bg-[#051424] border-[#273647]'
-              }`} />
-              <div className="p-4 rounded-xl bg-[#122131] border border-[#1c2b3c] space-y-1 relative">
-                {isAdmin && (
-                  <button
-                    onClick={() => handleDeleteCareerItem(idx)}
-                    className="absolute top-3 right-3 p-1.5 rounded bg-red-950/30 text-red-400 hover:bg-red-950/60 transition-colors"
-                    title="Delete milestone from Firebase"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                )}
-                <div className="text-[11px] font-mono text-[#2fd9f4] font-semibold">{item.period}</div>
-                <h3 className="font-bold font-serif text-base text-[#d4e4fa]">{item.title}</h3>
-                <div className="text-xs font-mono text-[#ffc640]">{item.institution}</div>
-                <p className="text-xs text-[#c6c6cd] mt-1 leading-relaxed">{item.description}</p>
+          {careerJourney.map((item, idx) => {
+            const isConfirming = pendingDelete?.type === 'career' && pendingDelete.index === idx;
+            return (
+              <div key={idx} className="relative group">
+                <div className={`absolute -left-[31px] top-1.5 w-4 h-4 rounded-full border-2 ${
+                  item.isCurrent ? 'bg-[#ffc640] border-[#051424]' : 'bg-[#051424] border-[#273647]'
+                }`} />
+                <div className="p-4 rounded-xl bg-[#122131] border border-[#1c2b3c] space-y-1 relative">
+                  {isAdmin && (
+                    <div className="absolute top-3 right-3 flex items-center gap-1">
+                      {isConfirming && (
+                        <button
+                          onClick={() => setPendingDelete(null)}
+                          className="px-2 py-1 rounded bg-[#051424] text-slate-300 text-[10px] font-mono"
+                        >
+                          Cancel
+                        </button>
+                      )}
+                      <button
+                        onClick={() => handleDeleteCareerItem(idx)}
+                        className={`p-1.5 rounded transition-colors font-mono text-[10px] flex items-center gap-1 ${
+                          isConfirming
+                            ? 'bg-red-600 text-white font-bold px-2'
+                            : 'bg-red-950/30 text-red-400 hover:bg-red-950/60'
+                        }`}
+                        title="Delete milestone"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        {isConfirming && <span>Confirm</span>}
+                      </button>
+                    </div>
+                  )}
+                  <div className="text-[11px] font-mono text-[#2fd9f4] font-semibold">{item.period}</div>
+                  <h3 className="font-bold font-serif text-base text-[#d4e4fa] pr-16">{item.title}</h3>
+                  <div className="text-xs font-mono text-[#ffc640]">{item.institution}</div>
+                  <p className="text-xs text-[#c6c6cd] mt-1 leading-relaxed">{item.description}</p>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
 
@@ -484,24 +564,42 @@ CSIR-IMMT Portal: ${profile.links.csirProfile}
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {academicFoundation.map((degree, i) => (
-            <div key={i} className="p-5 rounded-xl bg-[#122131] border border-[#1c2b3c] space-y-2 relative">
-              {isAdmin && (
-                <button
-                  onClick={() => handleDeleteDegreeItem(i)}
-                  className="absolute top-3 right-3 p-1.5 rounded bg-red-950/30 text-red-400 hover:bg-red-950/60 transition-colors"
-                  title="Delete academic degree from Firebase"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              )}
-              <GraduationCap className="w-6 h-6 text-[#ffc640]" />
-              <div className="text-xs font-mono text-[#2fd9f4]">{degree.period}</div>
-              <h3 className="font-bold font-serif text-lg text-[#d4e4fa]">{degree.degree}</h3>
-              <p className="text-xs font-mono text-[#ffc640]">{degree.institution}</p>
-              <p className="text-xs text-[#c6c6cd] leading-relaxed">{degree.description}</p>
-            </div>
-          ))}
+          {academicFoundation.map((degree, i) => {
+            const isConfirming = pendingDelete?.type === 'degree' && pendingDelete.index === i;
+            return (
+              <div key={i} className="p-5 rounded-xl bg-[#122131] border border-[#1c2b3c] space-y-2 relative">
+                {isAdmin && (
+                  <div className="absolute top-3 right-3 flex items-center gap-1">
+                    {isConfirming && (
+                      <button
+                        onClick={() => setPendingDelete(null)}
+                        className="px-2 py-1 rounded bg-[#051424] text-slate-300 text-[10px] font-mono"
+                      >
+                        Cancel
+                      </button>
+                    )}
+                    <button
+                      onClick={() => handleDeleteDegreeItem(i)}
+                      className={`p-1.5 rounded transition-colors font-mono text-[10px] flex items-center gap-1 ${
+                        isConfirming
+                          ? 'bg-red-600 text-white font-bold px-2'
+                          : 'bg-red-950/30 text-red-400 hover:bg-red-950/60'
+                      }`}
+                      title="Delete academic degree"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      {isConfirming && <span>Confirm</span>}
+                    </button>
+                  </div>
+                )}
+                <GraduationCap className="w-6 h-6 text-[#ffc640]" />
+                <div className="text-xs font-mono text-[#2fd9f4]">{degree.period}</div>
+                <h3 className="font-bold font-serif text-lg text-[#d4e4fa] pr-16">{degree.degree}</h3>
+                <p className="text-xs font-mono text-[#ffc640]">{degree.institution}</p>
+                <p className="text-xs text-[#c6c6cd] leading-relaxed">{degree.description}</p>
+              </div>
+            );
+          })}
         </div>
       </section>
 
@@ -524,25 +622,43 @@ CSIR-IMMT Portal: ${profile.links.csirProfile}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {awards.map((award, i) => (
-            <div key={i} className="p-4 rounded-xl bg-[#122131] border border-[#1c2b3c] space-y-2 relative">
-              {isAdmin && (
-                <button
-                  onClick={() => handleDeleteAwardItem(i)}
-                  className="absolute top-3 right-3 p-1.5 rounded bg-red-950/30 text-red-400 hover:bg-red-950/60 transition-colors"
-                  title="Delete award from Firebase"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              )}
-              <div className="flex items-center justify-between">
-                <Award className="w-5 h-5 text-[#ffc640]" />
-                <span className="px-2 py-0.5 rounded bg-[#1c2b3c] text-[#2fd9f4] font-mono text-xs font-bold">{award.year}</span>
+          {awards.map((award, i) => {
+            const isConfirming = pendingDelete?.type === 'award' && pendingDelete.index === i;
+            return (
+              <div key={i} className="p-4 rounded-xl bg-[#122131] border border-[#1c2b3c] space-y-2 relative">
+                {isAdmin && (
+                  <div className="absolute top-3 right-3 flex items-center gap-1">
+                    {isConfirming && (
+                      <button
+                        onClick={() => setPendingDelete(null)}
+                        className="px-2 py-1 rounded bg-[#051424] text-slate-300 text-[10px] font-mono"
+                      >
+                        Cancel
+                      </button>
+                    )}
+                    <button
+                      onClick={() => handleDeleteAwardItem(i)}
+                      className={`p-1.5 rounded transition-colors font-mono text-[10px] flex items-center gap-1 ${
+                        isConfirming
+                          ? 'bg-red-600 text-white font-bold px-2'
+                          : 'bg-red-950/30 text-red-400 hover:bg-red-950/60'
+                      }`}
+                      title="Delete award"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      {isConfirming && <span>Confirm</span>}
+                    </button>
+                  </div>
+                )}
+                <div className="flex items-center justify-between pr-12">
+                  <Award className="w-5 h-5 text-[#ffc640]" />
+                  <span className="px-2 py-0.5 rounded bg-[#1c2b3c] text-[#2fd9f4] font-mono text-xs font-bold">{award.year}</span>
+                </div>
+                <h3 className="font-bold font-serif text-base text-[#d4e4fa]">{award.title}</h3>
+                <p className="text-xs text-[#c6c6cd] leading-relaxed">{award.description}</p>
               </div>
-              <h3 className="font-bold font-serif text-base text-[#d4e4fa]">{award.title}</h3>
-              <p className="text-xs text-[#c6c6cd] leading-relaxed">{award.description}</p>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
 

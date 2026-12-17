@@ -2,17 +2,16 @@
   "entities": {
     "content": {
       "title": "Site Content",
-      "description": "Global content for Home and About pages",
+      "description": "Global portfolio content including scientist profile, homepage configuration, career milestones, academic degrees, and awards",
       "type": "object",
       "properties": {
-        "homepage": {
-          "type": "object",
-          "description": "Hero, taglines, stats, verticals, announcement banner"
-        },
-        "about": {
-          "type": "object",
-          "description": "Bio, profile details, career journey, academic degrees, awards"
-        }
+        "name": { "type": "string", "maxLength": 120 },
+        "title": { "type": "string", "maxLength": 160 },
+        "heroTagline": { "type": "string", "maxLength": 240 },
+        "heroDescription": { "type": "string", "maxLength": 2000 },
+        "announcement": { "type": "string", "maxLength": 500 },
+        "copyrightText": { "type": "string", "maxLength": 240 },
+        "items": { "type": "array", "description": "Ordered items list for career, academic, or awards documents" }
       }
     },
     "publications": {
@@ -20,119 +19,206 @@
       "description": "Research papers, patents, and conference proceedings",
       "type": "object",
       "properties": {
-        "title": { "type": "string" },
-        "type": { "type": "string" },
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 300 },
+        "type": { "type": "string", "enum": ["Journal", "Patent", "Conference"] },
         "year": { "type": "number" },
-        "authors": { "type": "string" },
-        "journal": { "type": "string" },
-        "abstract": { "type": "string" },
+        "authors": { "type": "string", "maxLength": 400 },
+        "journal": { "type": "string", "maxLength": 300 },
+        "abstract": { "type": "string", "maxLength": 4000 },
         "citations": { "type": "number" },
         "tags": { "type": "array" },
-        "url": { "type": "string" }
-      }
+        "url": { "type": "string", "maxLength": 500 },
+        "doi": { "type": "string", "maxLength": 160 },
+        "patentNo": { "type": "string", "maxLength": 160 },
+        "confProc": { "type": "string", "maxLength": 200 }
+      },
+      "required": ["id", "title", "type", "year", "authors", "journal", "abstract", "citations", "url"]
     },
     "blog_posts": {
       "title": "Blog Posts & Lab Logs",
-      "description": "Laboratory logs, preprints, and updates",
+      "description": "Laboratory logs, preprints, and research articles",
       "type": "object",
       "properties": {
-        "title": { "type": "string" },
-        "logCode": { "type": "string" },
-        "excerpt": { "type": "string" },
-        "content": { "type": "string" },
-        "date": { "type": "string" },
-        "status": { "type": "string" },
-        "readTime": { "type": "string" },
-        "tags": { "type": "array" }
-      }
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 300 },
+        "logCode": { "type": "string", "maxLength": 64 },
+        "excerpt": { "type": "string", "maxLength": 1000 },
+        "content": { "type": "string", "maxLength": 15000 },
+        "date": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["PUBLISHED", "DRAFTING", "INTERNAL_REVIEW"] },
+        "readTime": { "type": "string", "maxLength": 40 },
+        "tags": { "type": "array" },
+        "likesCount": { "type": "number" }
+      },
+      "required": ["id", "title", "logCode", "excerpt", "content", "date", "status", "readTime"]
     },
     "gallery_items": {
       "title": "Gallery Figures",
       "description": "Micrographs, SEM scans, and 3D printing images",
       "type": "object",
       "properties": {
-        "title": { "type": "string" },
-        "category": { "type": "string" },
-        "imageUrl": { "type": "string" },
-        "description": { "type": "string" },
-        "scaleBar": { "type": "string" },
-        "figureNo": { "type": "string" }
-      }
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "maxLength": 80 },
+        "imageUrl": { "type": "string", "maxLength": 1000 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "scaleBar": { "type": "string", "maxLength": 160 },
+        "figureNo": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "title", "category", "imageUrl", "description"]
     },
     "settings": {
       "title": "System Settings",
       "description": "Portal and application preferences",
       "type": "object",
       "properties": {
-        "displayMode": { "type": "string" },
-        "accentColor": { "type": "string" },
+        "displayMode": { "type": "string", "enum": ["dark", "light", "system"] },
+        "accentColor": { "type": "string", "enum": ["gold", "cyan", "green", "purple"] },
         "publicProfile": { "type": "boolean" },
         "offlineSyncEnabled": { "type": "boolean" }
       }
     },
     "analytics": {
       "title": "Analytics Metrics",
-      "description": "Laboratory analytics and research impact stats",
+      "description": "Laboratory analytics, thermal load, domain distribution, and research impact stats",
       "type": "object",
       "properties": {
-        "metrics": { "type": "object" },
-        "monthlyViews": { "type": "array" },
-        "citationGrowth": { "type": "array" }
+        "hIndex": { "type": "number" },
+        "i10Index": { "type": "number" },
+        "totalCitations": { "type": "number" },
+        "totalPublications": { "type": "number" },
+        "totalPatents": { "type": "number" },
+        "paperViews": { "type": "string", "maxLength": 40 },
+        "activeProjects": { "type": "number" },
+        "grantFunding": { "type": "string", "maxLength": 40 },
+        "meltPoolTemp": { "type": "string", "maxLength": 40 },
+        "meltPoolAlloy": { "type": "string", "maxLength": 80 }
       }
     },
     "users": {
       "title": "User Accounts",
-      "description": "Admin and registered user profiles with roles",
+      "description": "Registered researcher and admin profile metadata (owner-scoped PII)",
       "type": "object",
       "properties": {
-        "email": { "type": "string" },
-        "displayName": { "type": "string" },
-        "role": { "type": "string" },
-        "affiliation": { "type": "string" },
-        "createdAt": { "type": "string" }
-      }
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 180 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "user"] },
+        "affiliation": { "type": "string", "maxLength": 200 },
+        "lastLoginAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid", "displayName", "role"]
+    },
+    "admins": {
+      "title": "Admin Allowlist",
+      "description": "Trusted administrator verification documents keyed by UID",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 180 },
+        "grantedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid", "email"]
     },
     "messages": {
       "title": "Contact Messages",
       "description": "Visitor contact inquiries and collaboration requests",
       "type": "object",
       "properties": {
-        "name": { "type": "string" },
-        "email": { "type": "string" },
-        "subject": { "type": "string" },
-        "message": { "type": "string" },
-        "createdAt": { "type": "string" },
-        "status": { "type": "string" }
-      }
+        "name": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 180 },
+        "organization": { "type": "string", "maxLength": 200 },
+        "subject": { "type": "string", "maxLength": 240 },
+        "message": { "type": "string", "maxLength": 4000 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["UNREAD", "REVIEWED", "ARCHIVED"] }
+      },
+      "required": ["name", "email", "subject", "message", "createdAt", "status"]
     },
     "tasks": {
       "title": "Task Reminders",
-      "description": "Research deadlines and task reminders",
+      "description": "Research deadlines and lab task reminders",
       "type": "object",
       "properties": {
-        "title": { "type": "string" },
-        "category": { "type": "string" },
-        "date": { "type": "string" },
-        "priority": { "type": "string" },
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 240 },
+        "category": { "type": "string", "maxLength": 80 },
+        "dueTime": { "type": "string", "maxLength": 80 },
+        "priority": { "type": "string", "enum": ["High", "Medium", "Normal"] },
         "completed": { "type": "boolean" }
-      }
+      },
+      "required": ["id", "title", "category", "dueTime", "priority", "completed"]
+    },
+    "subscribers": {
+      "title": "Newsletter Subscribers",
+      "description": "Subscribed researcher emails for lab log dispatches",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 180 },
+        "subscribedAt": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["active", "unsubscribed"] }
+      },
+      "required": ["id", "email", "subscribedAt", "status"]
+    },
+    "submissions": {
+      "title": "Researcher Submissions",
+      "description": "External researcher submissions pending admin verification",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "researcher_name": { "type": "string", "maxLength": 120 },
+        "researcher_email": { "type": "string", "maxLength": 180 },
+        "affiliation": { "type": "string", "maxLength": 200 },
+        "submission_type": { "type": "string", "enum": ["publication", "blog", "gallery", "collaboration", "dataset_request"] },
+        "title": { "type": "string", "maxLength": 300 },
+        "description": { "type": "string", "maxLength": 4000 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "created_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "researcher_name", "researcher_email", "affiliation", "submission_type", "title", "description", "status", "created_at"]
+    },
+    "sessions": {
+      "title": "Active Sessions",
+      "description": "Authorized admin terminal sessions",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "device": { "type": "string", "maxLength": 160 },
+        "ip": { "type": "string", "maxLength": 64 },
+        "location": { "type": "string", "maxLength": 120 },
+        "authorizedAt": { "type": "string", "maxLength": 64 },
+        "isCurrent": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "idle", "terminated"] }
+      },
+      "required": ["id", "device", "location", "authorizedAt", "status"]
     },
     "telemetry_logs": {
       "title": "Telemetry Logs",
       "description": "System event audit trail",
       "type": "object",
       "properties": {
-        "event": { "type": "string" },
-        "type": { "type": "string" },
-        "status": { "type": "string" },
-        "timestamp": { "type": "string" }
+        "event": { "type": "string", "maxLength": 500 },
+        "type": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["success", "warning", "error", "info"] },
+        "timestamp": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["event", "type", "status", "timestamp"]
+    },
+    "test": {
+      "title": "Connectivity Check",
+      "description": "Firestore SDK online connectivity probe document",
+      "type": "object",
+      "properties": {
+        "ok": { "type": "boolean" }
       }
     }
   },
   "firestore": {
     "/content/{docId}": {
       "schema": "content",
-      "description": "Profile and homepage content documents"
+      "description": "Profile, homepage, career, academic, and awards documents"
     },
     "/publications/{pubId}": {
       "schema": "publications",
@@ -156,7 +242,11 @@
     },
     "/users/{userId}": {
       "schema": "users",
-      "description": "User profiles and permissions"
+      "description": "User profiles (owner and admin read/write with immutable role escalation guard)"
+    },
+    "/admins/{adminId}": {
+      "schema": "admins",
+      "description": "Verified administrator UID registry"
     },
     "/messages/{messageId}": {
       "schema": "messages",
@@ -166,9 +256,25 @@
       "schema": "tasks",
       "description": "Research deadlines and task reminders"
     },
+    "/subscribers/{subscriberId}": {
+      "schema": "subscribers",
+      "description": "Research dispatch newsletter subscriptions"
+    },
+    "/submissions/{submissionId}": {
+      "schema": "submissions",
+      "description": "External researcher submissions awaiting moderation"
+    },
+    "/sessions/{sessionId}": {
+      "schema": "sessions",
+      "description": "Admin workstation session records"
+    },
     "/telemetry_logs/{logId}": {
       "schema": "telemetry_logs",
       "description": "System event audit trail"
+    },
+    "/test/{docId}": {
+      "schema": "test",
+      "description": "Read-only connection validation probe"
     }
   }
 }

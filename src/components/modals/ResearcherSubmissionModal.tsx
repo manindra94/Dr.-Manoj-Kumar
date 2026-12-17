@@ -18,18 +18,19 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../lib/AuthContext';
 import { localDB } from '../../lib/db';
-import { supabaseService } from '../../lib/supabaseService';
 
 interface ResearcherSubmissionModalProps {
   isOpen: boolean;
   onClose: () => void;
   initialType?: 'publication' | 'blog' | 'gallery' | 'collaboration' | 'dataset_request';
+  onSubmissionSuccess?: (id: string) => void;
 }
 
 export const ResearcherSubmissionModal: React.FC<ResearcherSubmissionModalProps> = ({
   isOpen,
   onClose,
-  initialType = 'publication'
+  initialType = 'publication',
+  onSubmissionSuccess
 }) => {
   const { user } = useAuth();
 
@@ -85,8 +86,9 @@ export const ResearcherSubmissionModal: React.FC<ResearcherSubmissionModalProps>
   if (!isOpen) return null;
 
   const handleFileUpload = (file: File) => {
+    setErrorMessage(null);
     if (!file.type.startsWith('image/')) {
-      alert('Please select a valid image file (PNG, JPG, WebP).');
+      setErrorMessage('Please select a valid image file (PNG, JPG, WebP).');
       return;
     }
     const reader = new FileReader();
@@ -172,8 +174,8 @@ export const ResearcherSubmissionModal: React.FC<ResearcherSubmissionModalProps>
         };
       }
 
-      // 1. Submit to Supabase Database
-      const supabaseRes = await supabaseService.submitResearcherForm({
+      // 1. Persist via unified SQLite REST API + Firestore + Supabase engine
+      const createdSub = await localDB.submitResearcherProposal({
         researcher_name: researcherName.trim(),
         researcher_email: researcherEmail.trim(),
         affiliation: affiliation.trim(),
@@ -184,23 +186,27 @@ export const ResearcherSubmissionModal: React.FC<ResearcherSubmissionModalProps>
         raw_payload: payload
       });
 
-      // 2. Also register in local telemetry & message queue so admin gets notified
+      // 2. Also register in inquiry queue so admin gets notified
       await localDB.saveContactMessage({
         name: researcherName.trim(),
         email: researcherEmail.trim(),
+        organization: affiliation.trim(),
         subject: `[Researcher Submission: ${submissionType.toUpperCase()}] ${title}`,
-        message: `Submitted by: ${researcherName} (${affiliation})\nEmail: ${researcherEmail}\nSubmission Type: ${submissionType}\nTitle: ${title}\n\nSummary:\n${description}\n\nTracking ID: ${supabaseRes.id}`,
+        message: `Submitted by: ${researcherName} (${affiliation})\nEmail: ${researcherEmail}\nSubmission Type: ${submissionType}\nTitle: ${title}\n\nSummary:\n${description}\n\nTracking ID: ${createdSub.id}`,
         senderRole: `Researcher (${affiliation})`
       });
 
       localDB.addTelemetry(
-        `New researcher form submitted [${submissionType}] by ${researcherName} (Supabase ID: ${supabaseRes.id})`,
+        `New researcher form submitted [${submissionType}] by ${researcherName} (Tracking ID: ${createdSub.id})`,
         'sync',
         'success'
       );
 
       setIsSubmitting(false);
-      setSubmissionSuccessId(supabaseRes.id);
+      setSubmissionSuccessId(createdSub.id);
+      if (onSubmissionSuccess) {
+        onSubmissionSuccess(createdSub.id);
+      }
     } catch (err: any) {
       setIsSubmitting(false);
       setErrorMessage(err.message || 'Failed to submit form to database.');
@@ -236,13 +242,13 @@ export const ResearcherSubmissionModal: React.FC<ResearcherSubmissionModalProps>
         <div className="space-y-1.5 pr-10">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#2fd9f4]/15 border border-[#2fd9f4]/30 text-[#2fd9f4] font-mono text-xs font-bold uppercase tracking-wider">
             <Database className="w-3.5 h-3.5" />
-            <span>Supabase Researcher Submission Portal</span>
+            <span>Researcher Submission &amp; Review Portal</span>
           </div>
           <h2 className="text-xl sm:text-2xl font-bold font-serif text-[#d4e4fa]">
-            Submit Research Data, Papers & Lab Notes
+            Submit Research Data, Papers &amp; Lab Notes
           </h2>
           <p className="text-xs text-slate-400 font-sans">
-            Connected to Supabase Project <code className="text-[#ffc640] font-mono font-bold">gfystmvjhngmxiqgbddw</code>. Submissions are synced to the laboratory repository and reviewed by the CSIR-IMMT Admin.
+            Backed by the laboratory SQLite database and cloud synchronization. Submissions are queued immediately for CSIR-IMMT Admin review.
           </p>
         </div>
 
@@ -251,10 +257,10 @@ export const ResearcherSubmissionModal: React.FC<ResearcherSubmissionModalProps>
           <div className="p-8 rounded-2xl bg-emerald-950/80 border border-emerald-500/50 text-center space-y-4 animate-in fade-in">
             <CheckCircle2 className="w-14 h-14 text-emerald-400 mx-auto animate-bounce" />
             <h3 className="font-serif font-bold text-xl text-emerald-200">
-              Form Submitted to Supabase Database!
+              Submission Logged in Laboratory Database!
             </h3>
             <p className="text-xs font-mono text-emerald-300 max-w-lg mx-auto leading-relaxed">
-              Your submission has been securely written to the Supabase database (<code className="text-[#ffc640]">researcher_submissions</code> table) and logged in the Administrator review queue.
+              Your submission has been stored in SQLite and synced to the Administrator review queue.
             </p>
             <div className="inline-block px-4 py-2 rounded-xl bg-[#051424] border border-emerald-500/40 text-xs font-mono text-[#d4e4fa]">
               Tracking Reference: <span className="font-bold text-[#ffc640]">{submissionSuccessId}</span>
