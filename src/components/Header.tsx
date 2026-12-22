@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   Settings,
   Bell,
-  Smartphone,
   Monitor,
   CheckCheck,
   ShieldCheck,
@@ -313,69 +312,126 @@ export const Header: React.FC<HeaderProps> = ({
     : 0;
 
   return (
-    <header className="sticky top-0 z-40 bg-[#051424]/95 backdrop-blur-md border-b border-[#1c2b3c] px-3 sm:px-6 py-2.5 transition-colors duration-200">
-      <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
+    <header
+      className={`${
+        isMobileFrame
+          ? 'relative shrink-0 px-3 py-2'
+          : 'sticky top-0 px-3 sm:px-6 py-2.5'
+      } z-40 bg-[#051424]/95 backdrop-blur-md border-b border-[#1c2b3c] transition-colors duration-200`}
+    >
+      <div
+        className={`max-w-7xl mx-auto flex items-center justify-between ${
+          isMobileFrame ? 'gap-1.5' : 'gap-2 sm:gap-3'
+        }`}
+      >
         {/* Left: Scientist Identity */}
-        <div 
+        <div
           onClick={() => setActiveTab('about')}
-          className="flex items-center gap-2.5 sm:gap-3 cursor-pointer group shrink-0"
+          className={`flex items-center cursor-pointer group ${
+            isMobileFrame ? 'gap-2 min-w-0 flex-1' : 'gap-2 sm:gap-3 min-w-0 shrink'
+          }`}
         >
-          <div className="relative">
+          <div className="relative shrink-0">
             <img
               src={dbState.profile?.avatarUrl}
               alt={dbState.profile.name}
               referrerPolicy="no-referrer"
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl object-cover border-2 border-[#ffc640] group-hover:scale-105 transition-transform shadow-md"
+              className={`${
+                isMobileFrame ? 'w-8 h-8' : 'w-9 h-9 sm:w-10 sm:h-10'
+              } rounded-xl object-cover border-2 border-[#ffc640] group-hover:scale-105 transition-transform shadow-md`}
             />
-            <span className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-[#051424] ${
-              dbState.isOnline ? 'bg-emerald-400' : 'bg-amber-500'
-            }`} title={dbState.isOnline ? 'Status: Online' : 'Status: Local'} />
+            <span
+              className={`absolute -bottom-0.5 -right-0.5 ${
+                isMobileFrame ? 'w-2.5 h-2.5' : 'w-3 h-3'
+              } rounded-full border-2 border-[#051424] ${
+                dbState.isOnline ? 'bg-emerald-400' : 'bg-amber-500'
+              }`}
+              title={dbState.isOnline ? 'Status: Online' : 'Status: Local'}
+            />
           </div>
 
-          <div>
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              <h1 className="text-sm sm:text-base font-bold text-[#d4e4fa] tracking-tight group-hover:text-[#ffc640] transition-colors font-serif">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+              <h1
+                className={`${
+                  isMobileFrame ? 'text-[13px]' : 'text-sm sm:text-base'
+                } font-bold text-[#d4e4fa] tracking-tight group-hover:text-[#ffc640] transition-colors font-serif truncate`}
+              >
                 {dbState.profile.name}
               </h1>
             </div>
-            <p className="text-[10px] sm:text-[11px] font-mono text-[#c6c6cd] uppercase tracking-wider flex items-center gap-1">
+            <p
+              className={`${
+                isMobileFrame ? 'text-[9px]' : 'text-[10px] sm:text-[11px]'
+              } font-mono text-[#c6c6cd] uppercase tracking-wider truncate`}
+            >
               {dbState.profile.title}
             </p>
           </div>
         </div>
 
-        {/* Center: Global Search Bar */}
-        <GlobalSearchBar
-          onSelectPublication={(pub) => {
-            if (onSelectPublication) onSelectPublication(pub);
-            else setActiveTab('papers');
-          }}
-          onSelectBlogPost={(post) => {
-            if (onSelectBlogPost) onSelectBlogPost(post);
-            else setActiveTab('blog');
-          }}
-          onSelectGalleryItem={(item) => {
-            if (onSelectGalleryItem) onSelectGalleryItem(item);
-            else setActiveTab('gallery');
-          }}
-          onViewAllInTab={(tab, query) => {
-            if (onViewAllInTab) onViewAllInTab(tab, query);
-            else setActiveTab(tab);
-          }}
-        />
+        {/* Center: Global Search Bar (on mobile frame sits cleanly with right actions) */}
+        {!isMobileFrame && (
+          <GlobalSearchBar
+            isMobileFrame={false}
+            onSelectPublication={(pub) => {
+              if (onSelectPublication) onSelectPublication(pub);
+              else setActiveTab('papers');
+            }}
+            onSelectBlogPost={(post) => {
+              if (onSelectBlogPost) onSelectBlogPost(post);
+              else setActiveTab('blog');
+            }}
+            onSelectGalleryItem={(item) => {
+              if (onSelectGalleryItem) onSelectGalleryItem(item);
+              else setActiveTab('gallery');
+            }}
+            onViewAllInTab={(tab, query) => {
+              if (onViewAllInTab) onViewAllInTab(tab, query);
+              else setActiveTab(tab);
+            }}
+          />
+        )}
 
         {/* Right: Date/Time, Controls, User Auth, Notifications & Settings */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
-          {/* Live Country, Date & Time Selector Dropdown (Desktop) */}
-          <div ref={desktopTzRef} className="hidden md:block relative shrink-0">
-            <button
-              type="button"
-              onClick={() => setOpenTzMenu(openTzMenu === 'desktop' ? null : 'desktop')}
-              className="flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#122131] hover:bg-[#1c2b3c] border border-[#273647] hover:border-[#2fd9f4]/50 font-mono transition-all cursor-pointer"
-              title={`Click to change country/time zone (${countryName}${tzAbbreviation ? ` • ${tzAbbreviation}` : ''})`}
-              aria-expanded={openTzMenu === 'desktop'}
-              aria-label="Select country and time zone"
-            >
+        <div className={`flex items-center shrink-0 ${isMobileFrame ? 'gap-1' : 'gap-1.5 sm:gap-2'}`}>
+          {isMobileFrame && (
+            <GlobalSearchBar
+              isMobileFrame={true}
+              onSelectPublication={(pub) => {
+                if (onSelectPublication) onSelectPublication(pub);
+                else setActiveTab('papers');
+              }}
+              onSelectBlogPost={(post) => {
+                if (onSelectBlogPost) onSelectBlogPost(post);
+                else setActiveTab('blog');
+              }}
+              onSelectGalleryItem={(item) => {
+                if (onSelectGalleryItem) onSelectGalleryItem(item);
+                else setActiveTab('gallery');
+              }}
+              onViewAllInTab={(tab, query) => {
+                if (onViewAllInTab) onViewAllInTab(tab, query);
+                else setActiveTab(tab);
+              }}
+            />
+          )}
+
+          {/* Live Country, Date & Time Selector Dropdown (Desktop Only) */}
+          {!isMobileFrame && (
+            <div ref={desktopTzRef} className="hidden md:block relative shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowNotifDrawer(false);
+                  setShowUserMenu(false);
+                  setOpenTzMenu(openTzMenu === 'desktop' ? null : 'desktop');
+                }}
+                className="flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#122131] hover:bg-[#1c2b3c] border border-[#273647] hover:border-[#2fd9f4]/50 font-mono transition-all cursor-pointer"
+                title={`Click to change country/time zone (${countryName}${tzAbbreviation ? ` • ${tzAbbreviation}` : ''})`}
+                aria-expanded={openTzMenu === 'desktop'}
+                aria-label="Select country and time zone"
+              >
               <CountryFlag code={countryCode} label={`${countryName} flag`} className="w-4 h-3" />
               <div className="leading-tight text-right">
                 <div className="flex items-center justify-end gap-1.5 text-[11px] whitespace-nowrap">
@@ -464,18 +520,27 @@ export const Header: React.FC<HeaderProps> = ({
                 </div>
               </div>
             )}
-          </div>
+            </div>
+          )}
 
           {/* Admin Auth Status Dropdown (only visible when authenticated) */}
           {user && !user.isAnonymous && (
-            <div className="relative flex items-center gap-1.5">
+            <div className={`${isMobileFrame ? 'static' : 'relative'} flex items-center gap-1.5`}>
               <button
-                onClick={() => setShowUserMenu(!showUserMenu)}
-                className={`flex items-center gap-1.5 text-xs font-mono px-2.5 py-1.5 rounded-lg border transition-all ${
+                onClick={() => {
+                  setOpenTzMenu(null);
+                  setShowNotifDrawer(false);
+                  setShowUserMenu(!showUserMenu);
+                }}
+                className={`flex items-center gap-1 text-xs font-mono ${
+                  isMobileFrame ? 'p-1.5' : 'px-2.5 py-1.5'
+                } rounded-lg border transition-all ${
                   isAdmin
                     ? 'bg-[#ffc640]/10 border-[#ffc640]/40 text-[#ffc640] hover:bg-[#ffc640]/20'
                     : 'bg-[#2fd9f4]/10 border-[#2fd9f4]/40 text-[#2fd9f4] hover:bg-[#2fd9f4]/20'
                 }`}
+                aria-label="Account menu"
+                title={isAdmin ? 'Admin CMS Menu' : 'Account Menu'}
               >
                 {user?.photoURL ? (
                   <img
@@ -486,15 +551,25 @@ export const Header: React.FC<HeaderProps> = ({
                 ) : (
                   <ShieldCheck className="w-3.5 h-3.5 text-[#ffc640]" />
                 )}
-                <span className="font-bold hidden sm:inline">
-                  {isAdmin ? 'ADMIN CMS' : 'AUTHENTICATED'}
-                </span>
-                <ChevronDown className="w-3 h-3 opacity-70" />
+                {!isMobileFrame && (
+                  <>
+                    <span className="font-bold hidden sm:inline">
+                      {isAdmin ? 'ADMIN CMS' : 'AUTHENTICATED'}
+                    </span>
+                    <ChevronDown className="w-3 h-3 opacity-70" />
+                  </>
+                )}
               </button>
 
               {/* Auth Dropdown Menu */}
               {showUserMenu && (
-                <div className="absolute right-0 top-full mt-2 w-64 rounded-xl bg-[#122131] border border-[#273647] shadow-2xl p-3 z-50 animate-in fade-in slide-in-from-top-2 font-mono text-xs space-y-2.5">
+                <div
+                  className={
+                    isMobileFrame
+                      ? 'absolute left-2 right-2 top-full mt-1.5 rounded-xl bg-[#122131] border border-[#273647] shadow-2xl p-3 z-50 animate-in fade-in slide-in-from-top-2 font-mono text-xs space-y-2.5'
+                      : 'absolute right-0 top-full mt-2 w-64 rounded-xl bg-[#122131] border border-[#273647] shadow-2xl p-3 z-50 animate-in fade-in slide-in-from-top-2 font-mono text-xs space-y-2.5'
+                  }
+                >
                   <div className="pb-2 border-b border-[#273647]">
                     <div className="font-bold text-[#d4e4fa] font-serif text-sm truncate">
                       {user?.displayName || 'Admin Account'}
@@ -553,19 +628,24 @@ export const Header: React.FC<HeaderProps> = ({
 
           {/* Viewport Frame Switcher */}
           <button
-            onClick={() => setIsMobileFrame(!isMobileFrame)}
-            className={`hidden lg:flex items-center gap-1.5 text-xs font-mono px-2 py-1.5 rounded-lg border border-[#273647] transition-all ${
+            type="button"
+            data-frame-toggle="true"
+            onClick={() => {
+              setOpenTzMenu(null);
+              setShowNotifDrawer(false);
+              setShowUserMenu(false);
+              setIsMobileFrame(!isMobileFrame);
+            }}
+            className={`${
               isMobileFrame
-                ? 'bg-[#ffc640] text-[#051424] font-semibold border-[#ffc640]'
-                : 'bg-[#122131] text-[#d4e4fa] hover:bg-[#1c2b3c]'
-            }`}
-            title="Toggle Mobile Screen Frame Simulation"
+                ? 'flex items-center justify-center p-1.5 bg-[#ffc640] text-[#051424] border-[#ffc640] font-semibold'
+                : 'hidden lg:flex items-center gap-1.5 text-xs font-mono px-2 py-1.5 bg-[#122131] text-[#d4e4fa] hover:bg-[#1c2b3c] border-[#273647]'
+            } rounded-lg border transition-all`}
+            title={isMobileFrame ? 'Switch back to Desktop Web View' : 'Toggle Mobile Screen Frame Simulation'}
+            aria-label={isMobileFrame ? 'Switch to Desktop Web View' : 'Switch to Mobile Screen Simulation'}
           >
             {isMobileFrame ? (
-              <>
-                <Smartphone className="w-3.5 h-3.5" />
-                <span>Mobile</span>
-              </>
+              <Monitor className="w-4 h-4" />
             ) : (
               <>
                 <Monitor className="w-3.5 h-3.5 text-[#2fd9f4]" />
@@ -576,13 +656,16 @@ export const Header: React.FC<HeaderProps> = ({
 
           {/* Quick Theme Mode Switcher */}
           <button
+            type="button"
             onClick={() => {
               const order = ['dark', 'light', 'system'] as const;
               const current = dbState.settings.displayMode || 'dark';
               const next = order[(order.indexOf(current as any) + 1) % order.length];
               localDB.updateSettings({ displayMode: next });
             }}
-            className="p-2 rounded-lg bg-[#122131] hover:bg-[#1c2b3c] text-[#d4e4fa] border border-[#273647] transition-all flex items-center gap-1.5"
+            className={`${
+              isMobileFrame ? 'p-1.5' : 'p-2'
+            } rounded-lg bg-[#122131] hover:bg-[#1c2b3c] text-[#d4e4fa] border border-[#273647] transition-all flex items-center gap-1.5`}
             aria-label="Cycle Display Theme"
             title={`Theme Mode: ${dbState.settings.displayMode.toUpperCase()} (Click to cycle Dark / Light / System)`}
           >
@@ -596,10 +679,17 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
 
           {/* Notification Bell */}
-          <div className="relative">
+          <div className={isMobileFrame ? 'static' : 'relative'}>
             <button
-              onClick={() => setShowNotifDrawer(!showNotifDrawer)}
-              className="p-2 rounded-lg bg-[#122131] hover:bg-[#1c2b3c] text-[#d4e4fa] border border-[#273647] transition-all relative"
+              type="button"
+              onClick={() => {
+                setOpenTzMenu(null);
+                setShowUserMenu(false);
+                setShowNotifDrawer(!showNotifDrawer);
+              }}
+              className={`${
+                isMobileFrame ? 'p-1.5' : 'p-2'
+              } rounded-lg bg-[#122131] hover:bg-[#1c2b3c] text-[#d4e4fa] border border-[#273647] transition-all relative`}
               aria-label="Notifications"
             >
               <Bell className="w-4 h-4 text-[#ffc640]" />
@@ -612,7 +702,13 @@ export const Header: React.FC<HeaderProps> = ({
 
             {/* Notification & Messages Drawer */}
             {showNotifDrawer && (
-              <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-[#122131] border border-[#273647] rounded-xl shadow-2xl p-4 z-50 animate-in fade-in slide-in-from-top-2">
+              <div
+                className={
+                  isMobileFrame
+                    ? 'absolute left-2 right-2 top-full mt-1.5 bg-[#122131] border border-[#273647] rounded-xl shadow-2xl p-3.5 z-50 animate-in fade-in slide-in-from-top-2'
+                    : 'absolute right-0 mt-2 w-[calc(100vw-1.5rem)] max-w-sm sm:w-96 bg-[#122131] border border-[#273647] rounded-xl shadow-2xl p-4 z-50 animate-in fade-in slide-in-from-top-2'
+                }
+              >
                 <div className="flex items-center justify-between pb-3 border-b border-[#273647] mb-3">
                   <div className="flex items-center gap-2">
                     <Bell className="w-4 h-4 text-[#ffc640]" />
@@ -701,8 +797,14 @@ export const Header: React.FC<HeaderProps> = ({
           {/* Settings Hub Button - Visible ONLY when Admin is logged in */}
           {isAdmin && (
             <button
-              onClick={() => setActiveTab('settings')}
-              className={`p-2 rounded-lg border transition-all ${
+              type="button"
+              onClick={() => {
+                setOpenTzMenu(null);
+                setShowNotifDrawer(false);
+                setShowUserMenu(false);
+                setActiveTab('settings');
+              }}
+              className={`${isMobileFrame ? 'p-1.5' : 'p-2'} rounded-lg border transition-all ${
                 activeTab === 'settings'
                   ? 'bg-[#ffc640] text-[#051424] border-[#ffc640]'
                   : 'bg-[#122131] hover:bg-[#1c2b3c] text-[#d4e4fa] border-[#273647]'
@@ -717,19 +819,28 @@ export const Header: React.FC<HeaderProps> = ({
       </div>
 
       {/* Live Country, Date & Time Selector Strip (Mobile / Compact Frame) */}
-      <div ref={mobileTzRef} className="md:hidden relative max-w-7xl mx-auto mt-2 pt-1.5 border-t border-[#1c2b3c]/80">
+      <div
+        ref={mobileTzRef}
+        className={`${
+          isMobileFrame ? 'block' : 'md:hidden'
+        } relative max-w-7xl mx-auto mt-2 pt-1.5 border-t border-[#1c2b3c]/80`}
+      >
         <button
           type="button"
-          onClick={() => setOpenTzMenu(openTzMenu === 'mobile' ? null : 'mobile')}
-          className="w-full flex items-center justify-between gap-2 text-[11px] font-mono py-0.5 cursor-pointer"
+          onClick={() => {
+            setShowNotifDrawer(false);
+            setShowUserMenu(false);
+            setOpenTzMenu(openTzMenu === 'mobile' ? null : 'mobile');
+          }}
+          className="w-full flex items-center justify-between gap-2 text-[10px] sm:text-[11px] font-mono py-0.5 cursor-pointer"
           aria-expanded={openTzMenu === 'mobile'}
           aria-label="Select country and time zone"
         >
-          <span className="flex items-center gap-1.5 text-[#c6c6cd] truncate">
-            <CountryFlag code={countryCode} label={`${countryName} flag`} className="w-3.5 h-2.5" />
-            <span className="text-[#2fd9f4] font-bold">{countryName}</span>
+          <span className="flex items-center gap-1 text-[#c6c6cd] min-w-0 truncate">
+            <CountryFlag code={countryCode} label={`${countryName} flag`} className="w-3.5 h-2.5 shrink-0" />
+            <span className="text-[#2fd9f4] font-bold shrink-0">{countryName}</span>
             <ChevronDown className={`w-3 h-3 text-[#2fd9f4] shrink-0 transition-transform ${openTzMenu === 'mobile' ? 'rotate-180' : ''}`} />
-            <span className="text-slate-500">•</span>
+            <span className="text-slate-500 shrink-0">•</span>
             <Calendar className="w-3 h-3 text-[#2fd9f4] shrink-0" />
             <span className="truncate">{formattedDate}</span>
           </span>

@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   X,
   Send,
@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../lib/AuthContext';
 import { localDB } from '../../lib/db';
+import { validateImageFile } from '../../lib/url';
 
 interface ResearcherSubmissionModalProps {
   isOpen: boolean;
@@ -83,17 +84,29 @@ export const ResearcherSubmissionModal: React.FC<ResearcherSubmissionModalProps>
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    if (isOpen) {
+      setSubmissionType(initialType);
+      setResearcherName((prev) => prev || user?.displayName || '');
+      setResearcherEmail((prev) => prev || user?.email || '');
+      setAffiliation((prev) => prev || user?.affiliation || 'CSIR-IMMT / Research Institute');
+      setErrorMessage(null);
+      setSubmissionSuccessId(null);
+    }
+  }, [isOpen, initialType, user?.displayName, user?.email, user?.affiliation]);
+
   if (!isOpen) return null;
 
   const handleFileUpload = (file: File) => {
     setErrorMessage(null);
-    if (!file.type.startsWith('image/')) {
-      setErrorMessage('Please select a valid image file (PNG, JPG, WebP).');
+    const errMsg = validateImageFile(file);
+    if (errMsg) {
+      setErrorMessage(errMsg);
       return;
     }
     const reader = new FileReader();
     reader.onload = (e) => {
-      const result = e.target?.result as string;
+      const result = typeof e.target?.result === 'string' ? e.target.result : '';
       if (result) {
         if (submissionType === 'publication') {
           setPaperCoverImage(result);
@@ -101,6 +114,9 @@ export const ResearcherSubmissionModal: React.FC<ResearcherSubmissionModalProps>
           setGalleryImageUrl(result);
         }
       }
+    };
+    reader.onerror = () => {
+      setErrorMessage('Failed to read image file. Please try again.');
     };
     reader.readAsDataURL(file);
   };
@@ -125,9 +141,12 @@ export const ResearcherSubmissionModal: React.FC<ResearcherSubmissionModalProps>
         }
         title = paperTitle.trim();
         description = paperAbstract.trim();
+        const safeYear = Number.isFinite(Number(paperYear))
+          ? Math.min(2100, Math.max(1980, Math.floor(Number(paperYear))))
+          : new Date().getFullYear();
         payload = {
           type: paperType,
-          year: paperYear,
+          year: safeYear,
           authors: paperAuthors.trim(),
           journal: paperJournal.trim(),
           doi: paperDoi.trim(),

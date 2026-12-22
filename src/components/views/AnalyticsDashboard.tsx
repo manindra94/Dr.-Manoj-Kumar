@@ -30,6 +30,7 @@ import {
   UserCheck
 } from 'lucide-react';
 import { localDB, StorageState } from '../../lib/db';
+import { escapeCsvCell } from '../../lib/url';
 import { useAuth } from '../../lib/AuthContext';
 import { getThemeChartPalette } from '../../lib/theme';
 
@@ -149,22 +150,25 @@ export const AnalyticsDashboard: React.FC = () => {
         setSaveSuccess(false);
         setIsEditingMetrics(false);
       }, 800);
+    } catch (err) {
+      console.error('Failed to save analytics metrics:', err);
     } finally {
       setIsSaving(false);
     }
   };
 
   const handleExportCSV = () => {
-    const csvContent = [
-      'Category,Value,Notes',
-      `h-Index,${hIndex},Calculated via Google Scholar & Scopus`,
-      `Total Publications,${totalPapers},Live Publication Count`,
-      `Total Citations,${totalCitations},Peer-reviewed journals`,
-      `Global Paper Views,${paperViews},ResearchGate & Institutional repo`,
-      `Active Sponsored Projects,${activeProjects},CSIR & DST-SERB funded`,
-      `Total Grant Outlay,${grantFunding},Research Infrastructure Grants`,
-      `Melt Pool Peak Temp,${meltPoolTemp},${meltPoolAlloy}`
-    ].join('\n');
+    const rows = [
+      ['Category', 'Value', 'Notes'],
+      ['h-Index', hIndex, 'Calculated via Google Scholar & Scopus'],
+      ['Total Publications', totalPapers, 'Live Publication Count'],
+      ['Total Citations', totalCitations, 'Peer-reviewed journals'],
+      ['Global Paper Views', paperViews, 'ResearchGate & Institutional repo'],
+      ['Active Sponsored Projects', activeProjects, 'CSIR & DST-SERB funded'],
+      ['Total Grant Outlay', grantFunding, 'Research Infrastructure Grants'],
+      ['Melt Pool Peak Temp', meltPoolTemp, meltPoolAlloy]
+    ];
+    const csvContent = rows.map((row) => row.map(escapeCsvCell).join(',')).join('\n');
 
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -172,26 +176,30 @@ export const AnalyticsDashboard: React.FC = () => {
     link.href = url;
     link.download = `CSIR_IMMT_Analytics_Report_${new Date().getFullYear()}.csv`;
     link.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handleCollabSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!collabTitle.trim() || !collabScope.trim()) return;
 
-    await localDB.addMessage({
-      name: user?.displayName || 'Visiting Researcher',
-      email: user?.email || 'researcher@academic.edu',
-      subject: `[Collaboration Proposal] ${collabTitle.trim()}`,
-      message: `Scope & Objectives: ${collabScope.trim()}\nSubmitted via Researcher Analytics Portal.`
-    });
+    try {
+      await localDB.addMessage({
+        name: user?.displayName || 'Visiting Researcher',
+        email: user?.email || 'researcher@academic.edu',
+        subject: `[Collaboration Proposal] ${collabTitle.trim()}`,
+        message: `Scope & Objectives: ${collabScope.trim()}\nSubmitted via Researcher Analytics Portal.`
+      });
 
-    setCollabSuccess(true);
-    setTimeout(() => {
-      setCollabSuccess(false);
-      setCollabTitle('');
-      setCollabScope('');
-    }, 2500);
+      setCollabSuccess(true);
+      setTimeout(() => {
+        setCollabSuccess(false);
+        setCollabTitle('');
+        setCollabScope('');
+      }, 2500);
+    } catch (err) {
+      console.error('Collaboration proposal submission error:', err);
+    }
   };
 
   return (

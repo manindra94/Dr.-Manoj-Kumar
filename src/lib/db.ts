@@ -176,7 +176,13 @@ export class LocalDatabaseEngine {
     if (this.isVerifiedAdminActive === isVerifiedAdmin) return;
     this.isVerifiedAdminActive = isVerifiedAdmin;
 
-    this.adminUnsubscribers.forEach((u) => u());
+    this.adminUnsubscribers.forEach((u) => {
+      try {
+        u();
+      } catch (err) {
+        console.warn('Admin listener unsubscribe warning:', err);
+      }
+    });
     this.adminUnsubscribers = [];
 
     if (!isVerifiedAdmin) return;
@@ -496,7 +502,15 @@ export class LocalDatabaseEngine {
   private getItem<T>(key: string, fallback: T): T {
     try {
       const data = localStorage.getItem(DB_PREFIX + key);
-      return data ? JSON.parse(data) : fallback;
+      if (!data) return fallback;
+      const parsed = JSON.parse(data);
+      if (Array.isArray(fallback)) {
+        return Array.isArray(parsed) ? (parsed as T) : fallback;
+      }
+      if (fallback !== null && typeof fallback === 'object') {
+        return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as T) : fallback;
+      }
+      return typeof parsed === typeof fallback ? (parsed as T) : fallback;
     } catch {
       return fallback;
     }
@@ -522,7 +536,13 @@ export class LocalDatabaseEngine {
 
   private notify() {
     const stateCopy = this.getState();
-    this.listeners.forEach((listener) => listener(stateCopy));
+    this.listeners.forEach((listener) => {
+      try {
+        listener(stateCopy);
+      } catch (err) {
+        console.warn('DB subscriber error:', err);
+      }
+    });
   }
 
   private handleNetworkChange(online: boolean) {
@@ -615,7 +635,7 @@ export class LocalDatabaseEngine {
         ...(partialProfile.links || {})
       },
       contact: {
-        ...this.state.profile.contact!,
+        ...(this.state.profile.contact || MANOJ_KUMAR_PROFILE.contact),
         ...(partialProfile.contact || {})
       },
       affiliations: partialProfile.affiliations ?? this.state.profile.affiliations,
@@ -628,8 +648,12 @@ export class LocalDatabaseEngine {
     this.refreshHealth().catch(() => {});
 
     if (this.isVerifiedAdminActive) {
-      await firebaseService.updateProfile(this.state.profile);
-      await firebaseService.logTelemetry('Profile updated in Firestore', 'system', 'success');
+      try {
+        await firebaseService.updateProfile(this.state.profile);
+        await firebaseService.logTelemetry('Profile updated in Firestore', 'system', 'success');
+      } catch (err) {
+        console.warn('Firestore profile sync notice:', err);
+      }
     }
   }
 
@@ -650,13 +674,17 @@ export class LocalDatabaseEngine {
     }).catch((err) => console.warn('API homepage update:', err));
 
     if (this.isVerifiedAdminActive) {
-      await firebaseService.updateHomePage({
-        heroTagline: this.state.homepageContent.heroTagline,
-        heroDescription: this.state.homepageContent.heroDescription,
-        announcement: this.state.homepageContent.announcement,
-        copyrightText: this.state.homepageContent.copyrightText,
-        featuredVerticals: this.state.technicalVerticals
-      });
+      try {
+        await firebaseService.updateHomePage({
+          heroTagline: this.state.homepageContent.heroTagline,
+          heroDescription: this.state.homepageContent.heroDescription,
+          announcement: this.state.homepageContent.announcement,
+          copyrightText: this.state.homepageContent.copyrightText,
+          featuredVerticals: this.state.technicalVerticals
+        });
+      } catch (err) {
+        console.warn('Firestore homepage sync notice:', err);
+      }
     }
   }
 
@@ -669,7 +697,11 @@ export class LocalDatabaseEngine {
     await portfolioApi.updateTechnicalVerticals(verticals).catch((err) => console.warn('API verticals update:', err));
 
     if (this.isVerifiedAdminActive) {
-      await firebaseService.updateHomePage({ featuredVerticals: verticals });
+      try {
+        await firebaseService.updateHomePage({ featuredVerticals: verticals });
+      } catch (err) {
+        console.warn('Firestore verticals sync notice:', err);
+      }
     }
   }
 
@@ -686,8 +718,12 @@ export class LocalDatabaseEngine {
     this.refreshHealth().catch(() => {});
 
     if (this.isVerifiedAdminActive) {
-      await firebaseService.addPublication(newPub);
-      await firebaseService.logTelemetry(`Publication added: "${publication.title}"`, 'system', 'success');
+      try {
+        await firebaseService.addPublication(newPub);
+        await firebaseService.logTelemetry(`Publication added: "${publication.title}"`, 'system', 'success');
+      } catch (err) {
+        console.warn('Firestore pub add notice:', err);
+      }
     }
     return newPub;
   }
@@ -704,7 +740,11 @@ export class LocalDatabaseEngine {
     }
 
     if (this.isVerifiedAdminActive) {
-      await firebaseService.updatePublication(id, partial);
+      try {
+        await firebaseService.updatePublication(id, partial);
+      } catch (err) {
+        console.warn('Firestore pub update notice:', err);
+      }
     }
   }
 
@@ -718,7 +758,11 @@ export class LocalDatabaseEngine {
     this.refreshHealth().catch(() => {});
 
     if (this.isVerifiedAdminActive) {
-      await firebaseService.deletePublication(id);
+      try {
+        await firebaseService.deletePublication(id);
+      } catch (err) {
+        console.warn('Firestore pub delete notice:', err);
+      }
     }
   }
 
@@ -759,7 +803,11 @@ export class LocalDatabaseEngine {
     this.refreshHealth().catch(() => {});
 
     if (this.isVerifiedAdminActive) {
-      await firebaseService.addBlogPost(newPost);
+      try {
+        await firebaseService.addBlogPost(newPost);
+      } catch (err) {
+        console.warn('Firestore blog add notice:', err);
+      }
     }
     return newPost;
   }
@@ -776,7 +824,11 @@ export class LocalDatabaseEngine {
     }
 
     if (this.isVerifiedAdminActive) {
-      await firebaseService.updateBlogPost(id, partial);
+      try {
+        await firebaseService.updateBlogPost(id, partial);
+      } catch (err) {
+        console.warn('Firestore blog update notice:', err);
+      }
     }
   }
 
@@ -790,7 +842,11 @@ export class LocalDatabaseEngine {
     this.refreshHealth().catch(() => {});
 
     if (this.isVerifiedAdminActive) {
-      await firebaseService.deleteBlogPost(id);
+      try {
+        await firebaseService.deleteBlogPost(id);
+      } catch (err) {
+        console.warn('Firestore blog delete notice:', err);
+      }
     }
   }
 
@@ -871,7 +927,11 @@ export class LocalDatabaseEngine {
     this.refreshHealth().catch(() => {});
 
     if (this.isVerifiedAdminActive) {
-      await firebaseService.addGalleryItem(newItem);
+      try {
+        await firebaseService.addGalleryItem(newItem);
+      } catch (err) {
+        console.warn('Firestore gallery add notice:', err);
+      }
     }
     return newItem;
   }
@@ -888,7 +948,11 @@ export class LocalDatabaseEngine {
     }
 
     if (this.isVerifiedAdminActive) {
-      await firebaseService.updateGalleryItem(id, partial);
+      try {
+        await firebaseService.updateGalleryItem(id, partial);
+      } catch (err) {
+        console.warn('Firestore gallery update notice:', err);
+      }
     }
   }
 
@@ -902,7 +966,11 @@ export class LocalDatabaseEngine {
     this.refreshHealth().catch(() => {});
 
     if (this.isVerifiedAdminActive) {
-      await firebaseService.deleteGalleryItem(id);
+      try {
+        await firebaseService.deleteGalleryItem(id);
+      } catch (err) {
+        console.warn('Firestore gallery delete notice:', err);
+      }
     }
   }
 
@@ -938,7 +1006,11 @@ export class LocalDatabaseEngine {
 
     await portfolioApi.saveCareerMilestones(milestones).catch((err) => console.warn('API career save:', err));
     if (this.isVerifiedAdminActive) {
-      await firebaseService.saveCareerMilestones(milestones);
+      try {
+        await firebaseService.saveCareerMilestones(milestones);
+      } catch (err) {
+        console.warn('Firestore career sync notice:', err);
+      }
     }
   }
 
@@ -949,7 +1021,11 @@ export class LocalDatabaseEngine {
 
     await portfolioApi.saveAcademicFoundation(foundation).catch((err) => console.warn('API academic save:', err));
     if (this.isVerifiedAdminActive) {
-      await firebaseService.saveAcademicFoundation(foundation);
+      try {
+        await firebaseService.saveAcademicFoundation(foundation);
+      } catch (err) {
+        console.warn('Firestore academic sync notice:', err);
+      }
     }
   }
 
@@ -960,7 +1036,11 @@ export class LocalDatabaseEngine {
 
     await portfolioApi.saveAwards(awards).catch((err) => console.warn('API awards save:', err));
     if (this.isVerifiedAdminActive) {
-      await firebaseService.saveAwards(awards);
+      try {
+        await firebaseService.saveAwards(awards);
+      } catch (err) {
+        console.warn('Firestore awards sync notice:', err);
+      }
     }
   }
 
@@ -969,12 +1049,14 @@ export class LocalDatabaseEngine {
   }
 
   public async updateCareerMilestone(index: number, milestone: CareerMilestone) {
+    if (!Number.isInteger(index) || index < 0 || index >= this.state.careerJourney.length) return;
     const next = [...this.state.careerJourney];
     next[index] = milestone;
     await this.saveCareerMilestones(next);
   }
 
   public async deleteCareerMilestone(index: number) {
+    if (!Number.isInteger(index) || index < 0 || index >= this.state.careerJourney.length) return;
     const next = [...this.state.careerJourney];
     next.splice(index, 1);
     await this.saveCareerMilestones(next);
@@ -985,6 +1067,7 @@ export class LocalDatabaseEngine {
   }
 
   public async deleteAcademicDegree(index: number) {
+    if (!Number.isInteger(index) || index < 0 || index >= this.state.academicFoundation.length) return;
     const next = [...this.state.academicFoundation];
     next.splice(index, 1);
     await this.saveAcademicFoundation(next);
@@ -995,6 +1078,7 @@ export class LocalDatabaseEngine {
   }
 
   public async deleteAward(index: number) {
+    if (!Number.isInteger(index) || index < 0 || index >= this.state.awards.length) return;
     const next = [...this.state.awards];
     next.splice(index, 1);
     await this.saveAwards(next);
@@ -1010,7 +1094,11 @@ export class LocalDatabaseEngine {
     this.refreshHealth().catch(() => {});
 
     if (this.isVerifiedAdminActive) {
-      await firebaseService.updateAnalytics(partial);
+      try {
+        await firebaseService.updateAnalytics(partial);
+      } catch (err) {
+        console.warn('Firestore analytics sync notice:', err);
+      }
     }
   }
 
@@ -1030,7 +1118,11 @@ export class LocalDatabaseEngine {
     await portfolioApi.updateSettings(partial).catch((err) => console.warn('API settings update:', err));
 
     if (this.isVerifiedAdminActive) {
-      await firebaseService.updateSettings(partial);
+      try {
+        await firebaseService.updateSettings(partial);
+      } catch (err) {
+        console.warn('Firestore settings sync notice:', err);
+      }
     }
   }
 
@@ -1094,7 +1186,11 @@ export class LocalDatabaseEngine {
 
     await portfolioApi.updateMessageStatus(id, status).catch((err) => console.warn('API message status:', err));
     if (this.isVerifiedAdminActive) {
-      await firebaseService.updateMessageStatus(id, status);
+      try {
+        await firebaseService.updateMessageStatus(id, status);
+      } catch (err) {
+        console.warn('Firestore message status sync notice:', err);
+      }
     }
   }
 
@@ -1106,7 +1202,11 @@ export class LocalDatabaseEngine {
     await portfolioApi.deleteMessage(id).catch((err) => console.warn('API message delete:', err));
     this.refreshHealth().catch(() => {});
     if (this.isVerifiedAdminActive) {
-      await firebaseService.deleteMessage(id);
+      try {
+        await firebaseService.deleteMessage(id);
+      } catch (err) {
+        console.warn('Firestore message delete sync notice:', err);
+      }
     }
   }
 
@@ -1137,7 +1237,11 @@ export class LocalDatabaseEngine {
     await portfolioApi.deleteSubscriber(id).catch((err) => console.warn('API subscriber delete:', err));
     this.refreshHealth().catch(() => {});
     if (this.isVerifiedAdminActive) {
-      await firebaseService.deleteSubscriber(id);
+      try {
+        await firebaseService.deleteSubscriber(id);
+      } catch (err) {
+        console.warn('Firestore subscriber delete sync notice:', err);
+      }
     }
   }
 
@@ -1175,7 +1279,11 @@ export class LocalDatabaseEngine {
     await portfolioApi.reviewSubmission(id, status, notes, reviewedBy).catch((err) => console.warn('API submission review:', err));
     supabaseService.reviewResearcherSubmission(id, status, notes, reviewedBy).catch((err) => console.warn('Supabase submission review:', err));
     if (this.isVerifiedAdminActive) {
-      await firebaseService.reviewSubmission(id, status, notes, reviewedBy);
+      try {
+        await firebaseService.reviewSubmission(id, status, notes, reviewedBy);
+      } catch (err) {
+        console.warn('Firestore submission review sync notice:', err);
+      }
     }
   }
 
@@ -1196,7 +1304,11 @@ export class LocalDatabaseEngine {
 
     await portfolioApi.addSession(newSess).catch((err) => console.warn('API session add:', err));
     if (this.isVerifiedAdminActive) {
-      await firebaseService.addSession(newSess);
+      try {
+        await firebaseService.addSession(newSess);
+      } catch (err) {
+        console.warn('Firestore session sync notice:', err);
+      }
     }
     return newSess;
   }
@@ -1208,7 +1320,11 @@ export class LocalDatabaseEngine {
 
     await portfolioApi.deleteSession(id).catch((err) => console.warn('API session delete:', err));
     if (this.isVerifiedAdminActive) {
-      await firebaseService.deleteSession(id);
+      try {
+        await firebaseService.deleteSession(id);
+      } catch (err) {
+        console.warn('Firestore session delete sync notice:', err);
+      }
     }
   }
 
@@ -1300,8 +1416,11 @@ export class LocalDatabaseEngine {
   public async importDatabaseJSON(jsonStr: string): Promise<boolean> {
     try {
       const data = JSON.parse(jsonStr);
-      if (data.profile) await this.updateProfile(data.profile);
-      if (data.homepageContent) await this.updateHomePageContent(data.homepageContent);
+      if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        throw new Error('Backup file must contain a JSON object.');
+      }
+      if (data.profile && typeof data.profile === 'object' && !Array.isArray(data.profile)) await this.updateProfile(data.profile);
+      if (data.homepageContent && typeof data.homepageContent === 'object' && !Array.isArray(data.homepageContent)) await this.updateHomePageContent(data.homepageContent);
       if (Array.isArray(data.publications)) {
         this.state.publications = data.publications;
         this.setItem('publications', data.publications);

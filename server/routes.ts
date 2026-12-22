@@ -8,17 +8,37 @@ function cleanString(val: unknown, maxLen: number, fallback = ''): string {
   return val.trim().slice(0, maxLen);
 }
 
+const SAFE_RASTER_DATA_URL = /^data:image\/(png|jpe?g|webp|gif|bmp);base64,/i;
+const ORCID_ID_PATTERN = /^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/i;
+
 function isSafeUrl(url: unknown): boolean {
   if (typeof url !== 'string' || !url.trim()) return true;
   const trimmed = url.trim();
-  if (trimmed.startsWith('/')) return true;
-  if (trimmed.startsWith('data:image/')) return true;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return true;
+  if (SAFE_RASTER_DATA_URL.test(trimmed)) return true;
+  if (trimmed.toLowerCase().startsWith('data:')) return false;
   try {
     const parsed = new URL(trimmed);
     return parsed.protocol === 'http:' || parsed.protocol === 'https:';
   } catch {
     return false;
   }
+}
+
+function isSafeOrcid(val: unknown): boolean {
+  if (typeof val !== 'string' || !val.trim()) return true;
+  const trimmed = val.trim();
+  return ORCID_ID_PATTERN.test(trimmed) || isSafeUrl(trimmed);
+}
+
+function parseNonNegativeIndex(raw: string): number | null {
+  if (!/^\d+$/.test(raw)) return null;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
+}
+
+function isPlainObject(val: unknown): val is Record<string, any> {
+  return Boolean(val) && typeof val === 'object' && !Array.isArray(val);
 }
 
 function isValidEmail(email: unknown): boolean {
@@ -69,7 +89,7 @@ function sanitizeProfilePatch(body: any) {
   if (body.links && typeof body.links === 'object') {
     const links: Record<string, string> = {};
     for (const k of ['orcid', 'googleScholar', 'researchGate', 'csirProfile', 'linkedIn']) {
-      if (typeof body.links[k] === 'string' && (k === 'orcid' || isSafeUrl(body.links[k]))) {
+      if (typeof body.links[k] === 'string' && (k === 'orcid' ? isSafeOrcid(body.links[k]) : isSafeUrl(body.links[k]))) {
         links[k] = cleanString(body.links[k], 300);
       }
     }
@@ -148,7 +168,7 @@ apiRouter.get('/profile', (_req: Request, res: Response) => {
 
 apiRouter.put('/profile', (req: Request, res: Response) => {
   try {
-    if (!req.body || typeof req.body !== 'object') {
+    if (!isPlainObject(req.body)) {
       res.status(400).json({ success: false, error: 'Invalid profile payload' });
       return;
     }
@@ -174,6 +194,10 @@ apiRouter.get('/homepage', (_req: Request, res: Response) => {
 
 apiRouter.put('/homepage', (req: Request, res: Response) => {
   try {
+    if (!isPlainObject(req.body)) {
+      res.status(400).json({ success: false, error: 'Invalid homepage payload' });
+      return;
+    }
     const patch: Record<string, string> = {};
     if (typeof req.body?.heroTagline === 'string') patch.heroTagline = cleanString(req.body.heroTagline, 240);
     if (typeof req.body?.heroDescription === 'string') patch.heroDescription = cleanString(req.body.heroDescription, 2000);
@@ -225,11 +249,20 @@ apiRouter.put('/technical-verticals', (req: Request, res: Response) => {
 apiRouter.get('/publications', (req: Request, res: Response) => {
   try {
     const { type, tag, search, year } = req.query;
+    let parsedYear: number | undefined;
+    if (year !== undefined && year !== '') {
+      const n = Number(year);
+      if (!Number.isInteger(n) || n < 1900 || n > 2100) {
+        res.status(400).json({ success: false, error: 'Invalid year filter parameter' });
+        return;
+      }
+      parsedYear = n;
+    }
     const publications = backendStorage.getPublications({
-      type: type as string,
-      tag: tag as string,
-      search: search as string,
-      year: year ? Number(year) : undefined
+      type: typeof type === 'string' ? type : undefined,
+      tag: typeof tag === 'string' ? tag : undefined,
+      search: typeof search === 'string' ? search : undefined,
+      year: parsedYear
     });
     res.json({ success: true, count: publications.length, data: publications });
   } catch (err: any) {
@@ -252,7 +285,7 @@ apiRouter.get('/publications/:id', (req: Request, res: Response) => {
 
 apiRouter.post('/publications', (req: Request, res: Response) => {
   try {
-    if (!req.body?.title || typeof req.body.title !== 'string') {
+    if (!isPlainObject(req.body) || !req.body.title || typeof req.body.title !== 'string' || !req.body.title.trim()) {
       res.status(400).json({ success: false, error: 'Publication title is required' });
       return;
     }
@@ -270,7 +303,15 @@ apiRouter.post('/publications', (req: Request, res: Response) => {
 
 apiRouter.put('/publications/:id', (req: Request, res: Response) => {
   try {
-    if ((req.body?.url && !isSafeUrl(req.body.url)) || (req.body?.coverImage && !isSafeUrl(req.body.coverImage))) {
+    if (!isPlainObject(req.body)) {
+      res.status(400).json({ success: false, error: 'Invalid publication payload' });
+      return;
+    }
+    if (req.body.title !== undefined && (typeof req.body.title !== 'string' || !req.body.title.trim())) {
+      res.status(400).json({ success: false, error: 'Publication title cannot be empty' });
+      return;
+    }
+    if ((req.body.url && !isSafeUrl(req.body.url)) || (req.body.coverImage && !isSafeUrl(req.body.coverImage))) {
       res.status(400).json({ success: false, error: 'Invalid URL scheme' });
       return;
     }
@@ -362,7 +403,7 @@ apiRouter.get('/blog-posts/:id', (req: Request, res: Response) => {
 
 apiRouter.post('/blog-posts', (req: Request, res: Response) => {
   try {
-    if (!req.body?.title || typeof req.body.title !== 'string') {
+    if (!isPlainObject(req.body) || !req.body.title || typeof req.body.title !== 'string' || !req.body.title.trim()) {
       res.status(400).json({ success: false, error: 'Title is required' });
       return;
     }
@@ -380,7 +421,15 @@ apiRouter.post('/blog-posts', (req: Request, res: Response) => {
 
 apiRouter.put('/blog-posts/:id', (req: Request, res: Response) => {
   try {
-    if (req.body?.imageUrl && !isSafeUrl(req.body.imageUrl)) {
+    if (!isPlainObject(req.body)) {
+      res.status(400).json({ success: false, error: 'Invalid blog post payload' });
+      return;
+    }
+    if (req.body.title !== undefined && (typeof req.body.title !== 'string' || !req.body.title.trim())) {
+      res.status(400).json({ success: false, error: 'Blog post title cannot be empty' });
+      return;
+    }
+    if (req.body.imageUrl && !isSafeUrl(req.body.imageUrl)) {
       res.status(400).json({ success: false, error: 'Invalid image URL' });
       return;
     }
@@ -489,7 +538,7 @@ apiRouter.get('/gallery/:id', (req: Request, res: Response) => {
 
 apiRouter.post('/gallery', (req: Request, res: Response) => {
   try {
-    if (!req.body?.title || typeof req.body.title !== 'string') {
+    if (!isPlainObject(req.body) || !req.body.title || typeof req.body.title !== 'string' || !req.body.title.trim()) {
       res.status(400).json({ success: false, error: 'Figure title is required' });
       return;
     }
@@ -507,7 +556,15 @@ apiRouter.post('/gallery', (req: Request, res: Response) => {
 
 apiRouter.put('/gallery/:id', (req: Request, res: Response) => {
   try {
-    if (req.body?.imageUrl && !isSafeUrl(req.body.imageUrl)) {
+    if (!isPlainObject(req.body)) {
+      res.status(400).json({ success: false, error: 'Invalid gallery payload' });
+      return;
+    }
+    if (req.body.title !== undefined && (typeof req.body.title !== 'string' || !req.body.title.trim())) {
+      res.status(400).json({ success: false, error: 'Figure title cannot be empty' });
+      return;
+    }
+    if (req.body.imageUrl && !isSafeUrl(req.body.imageUrl)) {
       res.status(400).json({ success: false, error: 'Invalid image URL' });
       return;
     }
@@ -608,7 +665,11 @@ apiRouter.post('/career-journey', (req: Request, res: Response) => {
 
 apiRouter.put('/career-journey/:index', (req: Request, res: Response) => {
   try {
-    const idx = parseInt(req.params.index, 10);
+    const idx = parseNonNegativeIndex(req.params.index);
+    if (idx === null) {
+      res.status(400).json({ success: false, error: 'Invalid milestone index' });
+      return;
+    }
     const updated = backendStorage.updateCareerMilestone(idx, req.body);
     if (!updated) {
       res.status(404).json({ success: false, error: 'Milestone not found' });
@@ -622,7 +683,11 @@ apiRouter.put('/career-journey/:index', (req: Request, res: Response) => {
 
 apiRouter.delete('/career-journey/:index', (req: Request, res: Response) => {
   try {
-    const idx = parseInt(req.params.index, 10);
+    const idx = parseNonNegativeIndex(req.params.index);
+    if (idx === null) {
+      res.status(400).json({ success: false, error: 'Invalid milestone index' });
+      return;
+    }
     const ok = backendStorage.deleteCareerMilestone(idx);
     if (!ok) {
       res.status(404).json({ success: false, error: 'Milestone not found' });
@@ -677,7 +742,11 @@ apiRouter.post('/academic-foundation', (req: Request, res: Response) => {
 
 apiRouter.put('/academic-foundation/:index', (req: Request, res: Response) => {
   try {
-    const idx = parseInt(req.params.index, 10);
+    const idx = parseNonNegativeIndex(req.params.index);
+    if (idx === null) {
+      res.status(400).json({ success: false, error: 'Invalid degree index' });
+      return;
+    }
     const updated = backendStorage.updateAcademicDegree(idx, req.body);
     if (!updated) {
       res.status(404).json({ success: false, error: 'Degree not found' });
@@ -691,7 +760,11 @@ apiRouter.put('/academic-foundation/:index', (req: Request, res: Response) => {
 
 apiRouter.delete('/academic-foundation/:index', (req: Request, res: Response) => {
   try {
-    const idx = parseInt(req.params.index, 10);
+    const idx = parseNonNegativeIndex(req.params.index);
+    if (idx === null) {
+      res.status(400).json({ success: false, error: 'Invalid degree index' });
+      return;
+    }
     const ok = backendStorage.deleteAcademicDegree(idx);
     if (!ok) {
       res.status(404).json({ success: false, error: 'Degree not found' });
@@ -744,7 +817,11 @@ apiRouter.post('/awards', (req: Request, res: Response) => {
 
 apiRouter.put('/awards/:index', (req: Request, res: Response) => {
   try {
-    const idx = parseInt(req.params.index, 10);
+    const idx = parseNonNegativeIndex(req.params.index);
+    if (idx === null) {
+      res.status(400).json({ success: false, error: 'Invalid award index' });
+      return;
+    }
     const updated = backendStorage.updateAward(idx, req.body);
     if (!updated) {
       res.status(404).json({ success: false, error: 'Award not found' });
@@ -758,7 +835,11 @@ apiRouter.put('/awards/:index', (req: Request, res: Response) => {
 
 apiRouter.delete('/awards/:index', (req: Request, res: Response) => {
   try {
-    const idx = parseInt(req.params.index, 10);
+    const idx = parseNonNegativeIndex(req.params.index);
+    if (idx === null) {
+      res.status(400).json({ success: false, error: 'Invalid award index' });
+      return;
+    }
     const ok = backendStorage.deleteAward(idx);
     if (!ok) {
       res.status(404).json({ success: false, error: 'Award not found' });
@@ -834,7 +915,7 @@ apiRouter.get('/analytics', (_req: Request, res: Response) => {
 
 apiRouter.put('/analytics', (req: Request, res: Response) => {
   try {
-    if (!req.body || typeof req.body !== 'object') {
+    if (!isPlainObject(req.body)) {
       res.status(400).json({ success: false, error: 'Invalid analytics payload' });
       return;
     }
@@ -1055,7 +1136,7 @@ apiRouter.get('/settings', (_req: Request, res: Response) => {
 
 apiRouter.put('/settings', (req: Request, res: Response) => {
   try {
-    if (!req.body || typeof req.body !== 'object') {
+    if (!isPlainObject(req.body)) {
       res.status(400).json({ success: false, error: 'Invalid settings payload' });
       return;
     }
@@ -1089,4 +1170,9 @@ apiRouter.post('/telemetry', (req: Request, res: Response) => {
   } catch (err: any) {
     res.status(500).json({ success: false, error: err?.message });
   }
+});
+
+// Catch-all JSON 404 for unknown API endpoints
+apiRouter.use((_req: Request, res: Response) => {
+  res.status(404).json({ success: false, error: 'API endpoint not found' });
 });

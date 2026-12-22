@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   Plus,
@@ -34,6 +34,20 @@ export const ManageAboutModal: React.FC<ManageAboutModalProps> = ({
   const [activeTab, setActiveTab] = useState<
     'career' | 'academic' | 'awards' | 'expertise' | 'affiliations'
   >('career');
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen && closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }, [isOpen]);
 
   // Career state
   const [career, setCareer] = useState<CareerMilestone[]>(currentState.careerJourney || []);
@@ -168,7 +182,8 @@ export const ManageAboutModal: React.FC<ManageAboutModalProps> = ({
         affiliations
       });
       setSuccess(true);
-      setTimeout(() => {
+      if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = setTimeout(() => {
         setSuccess(false);
         onClose();
       }, 700);

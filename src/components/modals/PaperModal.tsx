@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, ExternalLink, Bookmark } from 'lucide-react';
 import { Publication } from '../../types';
 import { localDB, StorageState } from '../../lib/db';
+import { getSafeExternalUrl } from '../../lib/url';
 
 interface PaperModalProps {
   publication: Publication | null;
@@ -84,15 +85,17 @@ export const PaperModal: React.FC<PaperModalProps> = ({ publication, onClose }) 
             <span>{livePub.isSavedOffline ? 'Bookmarked in Library' : 'Bookmark to Library'}</span>
           </button>
 
-          <a
-            href={livePub.url}
-            target="_blank"
-            rel="noreferrer"
-            className="px-5 py-2 rounded bg-[#ffc640] text-[#051424] font-bold hover:bg-[#e3aa00] flex items-center gap-1.5"
-          >
-            <span>Open Publication</span>
-            <ExternalLink className="w-4 h-4" />
-          </a>
+          {getSafeExternalUrl(livePub.url) && (
+            <a
+              href={getSafeExternalUrl(livePub.url)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-5 py-2 rounded bg-[#ffc640] text-[#051424] font-bold hover:bg-[#e3aa00] flex items-center gap-1.5"
+            >
+              <span>Open Publication</span>
+              <ExternalLink className="w-4 h-4" />
+            </a>
+          )}
         </div>
       </div>
     </div>

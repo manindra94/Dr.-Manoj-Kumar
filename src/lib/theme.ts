@@ -9,7 +9,11 @@ export function resolveDisplayTheme(displayMode: DisplayMode = 'dark'): Resolved
   if (displayMode === 'light') return 'light';
   if (displayMode === 'dark') return 'dark';
   if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    try {
+      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    } catch {
+      return 'dark';
+    }
   }
   return 'dark';
 }

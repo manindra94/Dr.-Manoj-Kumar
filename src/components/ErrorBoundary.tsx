@@ -19,12 +19,17 @@ export class ErrorBoundary extends Component<Props, State> {
     errorMessage: ''
   };
 
-  public static getDerivedStateFromError(error: Error): State {
-    let displayMessage = error?.message || 'An unexpected application error occurred.';
+  public static getDerivedStateFromError(error: unknown): State {
+    let displayMessage =
+      error instanceof Error
+        ? error.message
+        : typeof error === 'string'
+          ? error
+          : 'An unexpected application error occurred.';
     try {
       const parsed = JSON.parse(displayMessage);
       if (parsed?.error) {
-        displayMessage = `${parsed.operationType?.toUpperCase() || 'DATA'} (${parsed.path || 'root'}): ${parsed.error}`;
+        displayMessage = `${String(parsed.operationType || 'DATA').toUpperCase()} (${parsed.path || 'root'}): ${parsed.error}`;
       }
     } catch {
       // plain error string
@@ -38,6 +43,10 @@ export class ErrorBoundary extends Component<Props, State> {
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error('Application ErrorBoundary caught:', error, errorInfo);
   }
+
+  private handleReset = () => {
+    this.setState({ hasError: false, errorMessage: '' });
+  };
 
   private handleReload = () => {
     this.setState({ hasError: false, errorMessage: '' });
@@ -61,13 +70,21 @@ export class ErrorBoundary extends Component<Props, State> {
             <div className="bg-[#051424] border border-[#273647] rounded-xl p-3 text-xs font-mono text-red-300 break-words">
               {this.state.errorMessage}
             </div>
-            <button
-              onClick={this.handleReload}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#ffc640] text-[#051424] font-semibold text-sm hover:brightness-110 transition-all cursor-pointer"
-            >
-              <RotateCcw className="w-4 h-4" />
-              Reload Application
-            </button>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                onClick={this.handleReset}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#ffc640] text-[#051424] font-semibold text-sm hover:brightness-110 transition-all cursor-pointer"
+              >
+                Try Again
+              </button>
+              <button
+                onClick={this.handleReload}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#051424] border border-[#273647] text-[#d4e4fa] font-semibold text-sm hover:border-[#2fd9f4]/50 transition-all cursor-pointer"
+              >
+                <RotateCcw className="w-4 h-4" />
+                Reload Application
+              </button>
+            </div>
           </div>
         </div>
       );

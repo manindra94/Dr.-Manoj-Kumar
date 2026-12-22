@@ -20,6 +20,7 @@ interface GlobalSearchBarProps {
   onSelectBlogPost: (post: BlogPost) => void;
   onSelectGalleryItem: (item: GalleryItem) => void;
   onViewAllInTab: (tab: 'papers' | 'blog' | 'gallery', query: string) => void;
+  isMobileFrame?: boolean;
 }
 
 type SearchCategory = 'all' | 'papers' | 'blog' | 'gallery';
@@ -28,7 +29,8 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
   onSelectPublication,
   onSelectBlogPost,
   onSelectGalleryItem,
-  onViewAllInTab
+  onViewAllInTab,
+  isMobileFrame = false
 }) => {
   const [query, setQuery] = useState('');
   const [isOpen, setIsOpen] = useState(false);
@@ -205,24 +207,30 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
   };
 
   return (
-    <div ref={containerRef} className="relative flex-1 max-w-md mx-1 sm:mx-3">
-      {/* Mobile trigger button when collapsed on extra small viewports */}
-      <div className="sm:hidden">
+    <div
+      ref={containerRef}
+      className={isMobileFrame ? 'shrink-0' : 'relative flex-1 max-w-md mx-1 sm:mx-3'}
+    >
+      {/* Mobile trigger button when collapsed on extra small viewports or simulated mobile frame */}
+      <div className={isMobileFrame ? 'block' : 'sm:hidden'}>
         {!isMobileExpanded ? (
           <button
+            type="button"
             onClick={() => {
               setIsMobileExpanded(true);
               setIsOpen(true);
               setTimeout(() => inputRef.current?.focus(), 50);
             }}
-            className="p-2 rounded-lg bg-[#122131] hover:bg-[#1c2b3c] text-[#d4e4fa] border border-[#273647] flex items-center justify-center transition-all"
+            className={`${
+              isMobileFrame ? 'p-1.5' : 'p-2'
+            } rounded-lg bg-[#122131] hover:bg-[#1c2b3c] text-[#d4e4fa] border border-[#273647] flex items-center justify-center transition-all`}
             aria-label="Open Search"
             title="Search Publications, Logs, Micrographs"
           >
             <Search className="w-4 h-4 text-[#ffc640]" />
           </button>
         ) : (
-          <div className="fixed inset-x-2 top-2 z-50 bg-[#122131] border border-[#ffc640] rounded-xl shadow-2xl p-2 flex items-center gap-2">
+          <div className="absolute inset-x-2 top-2 z-50 bg-[#122131] border border-[#ffc640] rounded-xl shadow-2xl p-2 flex items-center gap-2">
             <Search className="w-4 h-4 text-[#ffc640] shrink-0" />
             <input
               ref={inputRef}
@@ -233,68 +241,83 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
                 setIsOpen(true);
               }}
               placeholder="Search papers, logs, micrographs..."
-              className="w-full bg-transparent text-xs text-[#d4e4fa] placeholder-slate-400 outline-none"
+              className="w-full min-w-0 bg-transparent text-xs text-[#d4e4fa] placeholder-slate-400 outline-none"
             />
             {query && (
-              <button onClick={() => setQuery('')} className="p-1 text-slate-400 hover:text-white">
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                className="p-1 text-slate-400 hover:text-white shrink-0"
+                aria-label="Clear search"
+              >
                 <X className="w-3.5 h-3.5" />
               </button>
             )}
             <button
+              type="button"
               onClick={() => {
                 setIsMobileExpanded(false);
                 setIsOpen(false);
               }}
-              className="text-xs font-mono text-slate-400 px-1.5 py-1 rounded bg-[#051424]"
+              className="text-[11px] font-mono text-slate-300 px-2 py-1 rounded bg-[#051424] border border-[#273647] shrink-0"
             >
-              Cancel
+              Close
             </button>
           </div>
         )}
       </div>
 
       {/* Main Search Input for Desktop & Tablet */}
-      <div className="hidden sm:block relative">
-        <div
-          className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border transition-all ${
-            isOpen && query
-              ? 'bg-[#122131] border-[#ffc640] shadow-lg ring-1 ring-[#ffc640]/30'
-              : 'bg-[#0b1b2d] border-[#273647] hover:border-[#384c63]'
-          }`}
-        >
-          <Search className="w-3.5 h-3.5 text-[#ffc640] shrink-0" />
-          <input
-            ref={inputRef}
-            type="text"
-            value={query}
-            onFocus={() => setIsOpen(true)}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setIsOpen(true);
-            }}
-            placeholder="Search papers, logs, micrographs by title or keywords..."
-            className="w-full bg-transparent text-xs text-[#d4e4fa] placeholder-slate-400 outline-none font-sans"
-          />
+      {!isMobileFrame && (
+        <div className="hidden sm:block relative">
+          <div
+            className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border transition-all ${
+              isOpen && query
+                ? 'bg-[#122131] border-[#ffc640] shadow-lg ring-1 ring-[#ffc640]/30'
+                : 'bg-[#0b1b2d] border-[#273647] hover:border-[#384c63]'
+            }`}
+          >
+            <Search className="w-3.5 h-3.5 text-[#ffc640] shrink-0" />
+            <input
+              ref={inputRef}
+              type="text"
+              value={query}
+              onFocus={() => setIsOpen(true)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setIsOpen(true);
+              }}
+              placeholder="Search papers, logs, micrographs by title or keywords..."
+              className="w-full bg-transparent text-xs text-[#d4e4fa] placeholder-slate-400 outline-none font-sans"
+            />
 
-          {query ? (
-            <button
-              onClick={handleClear}
-              className="p-0.5 rounded text-slate-400 hover:text-white hover:bg-[#1c2b3c] transition-colors"
-              title="Clear search"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          ) : (
-            <kbd className="hidden lg:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#1c2b3c] border border-[#273647] text-[10px] font-mono text-slate-400 shrink-0 select-none">
-              <Command className="w-2.5 h-2.5" />K
-            </kbd>
-          )}
+            {query ? (
+              <button
+                type="button"
+                onClick={handleClear}
+                className="p-0.5 rounded text-slate-400 hover:text-white hover:bg-[#1c2b3c] transition-colors"
+                title="Clear search"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            ) : (
+              <kbd className="hidden lg:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#1c2b3c] border border-[#273647] text-[10px] font-mono text-slate-400 shrink-0 select-none">
+                <Command className="w-2.5 h-2.5" />K
+              </kbd>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Search Results Dropdown Popover */}
       {isOpen && query.trim().length > 0 && (
-        <div className="absolute left-0 right-0 sm:left-auto sm:right-auto sm:w-[540px] top-full mt-2 bg-[#122131] border border-[#273647] rounded-2xl shadow-2xl overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 font-mono">
+        <div
+          className={
+            isMobileFrame
+              ? 'absolute inset-x-2 top-14 bg-[#122131] border border-[#273647] rounded-2xl shadow-2xl overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 font-mono'
+              : 'absolute left-0 right-0 sm:left-auto sm:right-auto sm:w-[540px] top-full mt-2 bg-[#122131] border border-[#273647] rounded-2xl shadow-2xl overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 font-mono'
+          }
+        >
           {/* Header Bar with Category Filters */}
           <div className="p-3 bg-[#0a1726] border-b border-[#273647] space-y-2">
             <div className="flex items-center justify-between text-xs">

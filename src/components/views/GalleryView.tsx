@@ -75,18 +75,19 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
     setGalleryNote('');
   };
 
-  const categories = ['All', ...Array.from(new Set(dbState.gallery.map((g) => g.category)))];
+  const galleryItems = dbState.gallery || [];
+  const categories = ['All', ...Array.from(new Set(galleryItems.map((g) => g.category).filter(Boolean)))];
 
-  const filteredGallery = dbState.gallery.filter((item) => {
+  const filteredGallery = galleryItems.filter((item) => {
     const matchesCategory = activeCategory === 'All' || item.category === activeCategory;
     if (!searchQuery.trim()) return matchesCategory;
     const q = searchQuery.toLowerCase().trim();
     const matchesSearch =
-      item.title.toLowerCase().includes(q) ||
-      (item.description && item.description.toLowerCase().includes(q)) ||
-      (item.category && item.category.toLowerCase().includes(q)) ||
-      (item.figureNo && item.figureNo.toLowerCase().includes(q)) ||
-      (item.scaleBar && item.scaleBar.toLowerCase().includes(q));
+      String(item.title || '').toLowerCase().includes(q) ||
+      String(item.description || '').toLowerCase().includes(q) ||
+      String(item.category || '').toLowerCase().includes(q) ||
+      String(item.figureNo || '').toLowerCase().includes(q) ||
+      String(item.scaleBar || '').toLowerCase().includes(q);
     return matchesCategory && matchesSearch;
   });
 

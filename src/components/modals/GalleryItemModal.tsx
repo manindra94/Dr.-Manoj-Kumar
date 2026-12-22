@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Save, Image as ImageIcon, Plus, Upload, Camera } from 'lucide-react';
 import { localDB } from '../../lib/db';
+import { validateImageFile } from '../../lib/url';
 import { GalleryItem } from '../../types';
 
 interface GalleryItemModalProps {
@@ -47,17 +48,21 @@ export const GalleryItemModal: React.FC<GalleryItemModalProps> = ({
 
   const handleFileUpload = (file: File) => {
     setUploadError(null);
-    if (!file.type.startsWith('image/')) {
-      setUploadError('Please select a valid image file (PNG, JPG, WebP, etc.).');
+    const errMsg = validateImageFile(file);
+    if (errMsg) {
+      setUploadError(errMsg);
       return;
     }
 
     const reader = new FileReader();
     reader.onload = (e) => {
-      const result = e.target?.result as string;
+      const result = typeof e.target?.result === 'string' ? e.target.result : '';
       if (result) {
         setImageUrl(result);
       }
+    };
+    reader.onerror = () => {
+      setUploadError('Failed to read image file. Please try again.');
     };
     reader.readAsDataURL(file);
   };
@@ -93,28 +98,33 @@ export const GalleryItemModal: React.FC<GalleryItemModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setUploadError(null);
 
-    if (itemToEdit) {
-      await localDB.updateGalleryItem(itemToEdit.id, {
-        title,
-        figureNo,
-        category,
-        imageUrl,
-        description,
-        scaleBar
-      });
-    } else {
-      await localDB.addGalleryItem({
-        title,
-        figureNo,
-        category,
-        imageUrl,
-        description,
-        scaleBar
-      });
+    try {
+      if (itemToEdit) {
+        await localDB.updateGalleryItem(itemToEdit.id, {
+          title: title.trim(),
+          figureNo,
+          category,
+          imageUrl,
+          description,
+          scaleBar
+        });
+      } else {
+        await localDB.addGalleryItem({
+          title: title.trim(),
+          figureNo,
+          category,
+          imageUrl,
+          description,
+          scaleBar
+        });
+      }
+
+      onClose();
+    } catch (err: any) {
+      setUploadError(err?.message || 'Unable to save gallery item. Please try again.');
     }
-
-    onClose();
   };
 
   return (

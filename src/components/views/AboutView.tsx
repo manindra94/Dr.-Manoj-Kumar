@@ -19,6 +19,7 @@ import {
   Layers
 } from 'lucide-react';
 import { localDB, StorageState } from '../../lib/db';
+import { validateImageFile } from '../../lib/url';
 import { useAuth } from '../../lib/AuthContext';
 import { ResearchExpertiseItem } from '../../types';
 import { ManageAboutModal } from '../modals/ManageAboutModal';
@@ -72,20 +73,28 @@ export const AboutView: React.FC<AboutViewProps> = ({ onOpenContactModal, onOpen
 
   const handleImageFile = (file: File) => {
     setUploadError(null);
-    if (!file.type.startsWith('image/')) {
-      setUploadError('Please upload a valid image file (PNG, JPG, WebP, etc.).');
+    const validationError = validateImageFile(file);
+    if (validationError) {
+      setUploadError(validationError);
       return;
     }
 
     setIsUploading(true);
     const reader = new FileReader();
     reader.onload = async (e) => {
-      const result = e.target?.result as string;
-      if (result) {
-        await localDB.updateProfile({ avatarUrl: result });
+      try {
+        const result = typeof e.target?.result === 'string' ? e.target.result : '';
+        if (result) {
+          await localDB.updateProfile({ avatarUrl: result });
+          setUploadSuccess(true);
+          setTimeout(() => setUploadSuccess(false), 3500);
+        } else {
+          setUploadError('Could not read image contents.');
+        }
+      } catch (err: any) {
+        setUploadError(err?.message || 'Failed to save uploaded portrait.');
+      } finally {
         setIsUploading(false);
-        setUploadSuccess(true);
-        setTimeout(() => setUploadSuccess(false), 3500);
       }
     };
     reader.onerror = () => {

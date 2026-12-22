@@ -357,7 +357,7 @@ export const MOCK_GALLERY: GalleryItem[] = [
     id: "gal-02",
     title: "Additive Manufacturing Bed",
     category: "3D Printing",
-    imageUrl: "https://images.unsplash.com/photo-1581092335397-9583fe92d232?auto=format&fit=crop&q=80&w=800",
+    imageUrl: "https://images.unsplash.com/photo-1507413245164-6160d8298b31?auto=format&fit=crop&q=80&w=800",
     description: "Selective laser melting build chamber showing lattice grid structural build up in argon atmosphere.",
     scaleBar: "Layer thickness: 30 µm"
   },

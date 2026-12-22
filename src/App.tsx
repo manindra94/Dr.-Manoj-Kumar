@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Header } from './components/Header';
 import { Footer } from './components/Footer';
 import { BottomNav } from './components/BottomNav';
@@ -30,6 +30,7 @@ export default function App() {
   const { isAdmin } = useAuth();
   const [activeTab, setActiveTab] = useState<ActiveTab>('home');
   const [isMobileFrame, setIsMobileFrame] = useState(false);
+  const frameScrollRef = useRef<HTMLDivElement>(null);
 
   // Redirect away from Portal Management & Settings unless Admin is logged in
   useEffect(() => {
@@ -39,10 +40,12 @@ export default function App() {
   }, [activeTab, isAdmin]);
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
+    if (isMobileFrame && frameScrollRef.current) {
+      frameScrollRef.current.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
-  }, [activeTab]);
+  }, [activeTab, isMobileFrame]);
 
   // Sync UI & Theme Customization globally + listen to OS theme when displayMode === 'system'
   useEffect(() => {
@@ -197,15 +200,27 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#051424] text-[#d4e4fa] font-sans flex flex-col items-center">
+    <div
+      className={`min-h-screen bg-[#051424] text-[#d4e4fa] font-sans flex flex-col items-center ${
+        isMobileFrame ? 'justify-center px-2 py-3 sm:py-5 overflow-hidden h-screen' : ''
+      }`}
+    >
       {/* Container wrapper adjusting for Mobile Frame toggle or Full Responsive View */}
       <div
+        data-mobile-frame={isMobileFrame ? 'true' : undefined}
         className={`w-full transition-all duration-300 ${
           isMobileFrame
-            ? 'max-w-[420px] my-4 sm:my-8 rounded-[40px] border-[10px] border-[#1c2b3c] shadow-2xl overflow-hidden bg-[#051424] min-h-[840px] relative'
+            ? 'mobile-frame-sim max-w-[420px] h-full max-h-[860px] rounded-[34px] border-[8px] border-[#1c2b3c] shadow-2xl overflow-hidden bg-[#051424] flex flex-col relative'
             : 'max-w-6xl px-3 sm:px-6'
         }`}
       >
+        {/* Subtle Phone Bezel Speaker Bar (Simulation Only) */}
+        {isMobileFrame && (
+          <div className="shrink-0 h-5 bg-[#051424] border-b border-[#1c2b3c]/70 flex items-center justify-center relative">
+            <div className="w-16 h-1.5 rounded-full bg-[#1c2b3c]" />
+          </div>
+        )}
+
         {/* Header */}
         <Header
           activeTab={activeTab}
@@ -243,22 +258,39 @@ export default function App() {
           }}
         />
 
-        {/* Main Content Area */}
-        <main className="p-4 sm:p-6 min-h-[calc(100vh-140px)]">
-          {renderCurrentView()}
-        </main>
+        {/* Scrollable Content Region (bounds scrolling cleanly inside phone frame) */}
+        <div
+          ref={frameScrollRef}
+          className={isMobileFrame ? 'flex-1 min-h-0 overflow-y-auto overflow-x-hidden flex flex-col' : ''}
+        >
+          {/* Main Content Area */}
+          <main
+            className={
+              isMobileFrame
+                ? 'p-3.5 flex-1 min-w-0'
+                : 'p-4 sm:p-6 min-h-[calc(100vh-140px)]'
+            }
+          >
+            {renderCurrentView()}
+          </main>
 
-        {/* Global Footer with Admin Login & Portal */}
-        <Footer
+          {/* Global Footer with Admin Login & Portal */}
+          <Footer
+            isMobileFrame={isMobileFrame}
+            setActiveTab={setActiveTab}
+            onOpenAuthModal={() => setIsAuthModalOpen(true)}
+            onOpenSubmissionModal={(type) =>
+              setSubmissionModalState({ isOpen: true, initialType: type || 'publication' })
+            }
+          />
+        </div>
+
+        {/* Navigation Bar (docked inside frame when simulating mobile) */}
+        <BottomNav
+          activeTab={activeTab}
           setActiveTab={setActiveTab}
-          onOpenAuthModal={() => setIsAuthModalOpen(true)}
-          onOpenSubmissionModal={(type) =>
-            setSubmissionModalState({ isOpen: true, initialType: type || 'publication' })
-          }
+          isMobileFrame={isMobileFrame}
         />
-
-        {/* Navigation Bar */}
-        <BottomNav activeTab={activeTab} setActiveTab={setActiveTab} />
       </div>
 
       {/* Global Interactive Modals */}

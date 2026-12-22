@@ -32,9 +32,15 @@ interface FooterProps {
   setActiveTab: (tab: ActiveTab) => void;
   onOpenAuthModal: () => void;
   onOpenSubmissionModal?: (type?: 'publication' | 'blog' | 'gallery' | 'collaboration') => void;
+  isMobileFrame?: boolean;
 }
 
-export const Footer: React.FC<FooterProps> = ({ setActiveTab, onOpenAuthModal, onOpenSubmissionModal }) => {
+export const Footer: React.FC<FooterProps> = ({
+  setActiveTab,
+  onOpenAuthModal,
+  onOpenSubmissionModal,
+  isMobileFrame = false
+}) => {
   const { user, isAdmin, logout } = useAuth();
   const [dbState, setDbState] = useState<StorageState>(localDB.getState());
 
@@ -111,12 +117,22 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, onOpenAuthModal, o
     : `${dbState.profile.institution} Laboratory Portfolio. All rights reserved.`;
 
   return (
-    <footer className="mt-16 border-t border-[#1c2b3c] bg-[#071727] text-slate-300 font-sans pb-24 md:pb-16 pt-10 px-4 sm:px-6 lg:px-8 rounded-t-3xl shadow-2xl">
-      <div className="max-w-6xl mx-auto space-y-12">
+    <footer
+      className={
+        isMobileFrame
+          ? 'mt-6 border-t border-[#1c2b3c] bg-[#071727] text-slate-300 font-sans pb-6 pt-6 px-3.5 rounded-t-2xl shadow-xl'
+          : 'mt-16 border-t border-[#1c2b3c] bg-[#071727] text-slate-300 font-sans pb-24 md:pb-16 pt-10 px-4 sm:px-6 lg:px-8 rounded-t-3xl shadow-2xl'
+      }
+    >
+      <div className={isMobileFrame ? 'max-w-full mx-auto space-y-6' : 'max-w-6xl mx-auto space-y-12'}>
         {/* ========================================================= */}
         {/* 1. CONTACT & INQUIRY SECTION */}
         {/* ========================================================= */}
-        <div className="rounded-2xl bg-[#0d1c2d] border border-[#1c2b3c] p-6 sm:p-8 shadow-xl relative overflow-hidden">
+        <div
+          className={`rounded-2xl bg-[#0d1c2d] border border-[#1c2b3c] shadow-xl relative overflow-hidden ${
+            isMobileFrame ? 'p-4' : 'p-6 sm:p-8'
+          }`}
+        >
           <div className="absolute top-0 right-0 w-80 h-80 bg-[#ffc640]/5 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20" />
           <div className="absolute bottom-0 left-0 w-80 h-80 bg-[#2fd9f4]/5 rounded-full blur-3xl pointer-events-none -ml-20 -mb-20" />
 
@@ -550,13 +566,23 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, onOpenAuthModal, o
         {/* ========================================================= */}
         {/* 3. BOTTOM BAR */}
         {/* ========================================================= */}
-        <div className="pt-6 border-t border-[#1c2b3c] flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] font-mono text-[#c6c6cd]">
-          <div>
+        <div
+          className={`pt-6 border-t border-[#1c2b3c] flex ${
+            isMobileFrame
+              ? 'flex-col items-center text-center gap-2.5'
+              : 'flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left'
+          } text-[11px] font-mono text-[#c6c6cd]`}
+        >
+          <div className="break-words">
             © {new Date().getFullYear()} {copyrightSuffix}
           </div>
-          <div className="flex items-center gap-4">
+          <div
+            className={`flex flex-wrap items-center justify-center ${
+              isMobileFrame ? 'gap-x-3 gap-y-1' : 'gap-4'
+            }`}
+          >
             <span>{contact.instituteSubtitle}</span>
-            <span className="text-[#1c2b3c]">•</span>
+            <span className={isMobileFrame ? 'hidden' : 'text-[#1c2b3c] hidden sm:inline'}>•</span>
             <button
               onClick={onOpenAuthModal}
               className="text-[#ffc640] hover:underline flex items-center gap-1 font-semibold"

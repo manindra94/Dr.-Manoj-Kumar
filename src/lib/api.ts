@@ -22,27 +22,70 @@ const API_BASE = '/api';
 
 async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
   const url = `${API_BASE}${endpoint}`;
-  const response = await fetch(url, {
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      ...options?.headers
-    },
-    ...options
-  });
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 15000);
+  const { headers: optionHeaders, signal: optionSignal, ...restOptions } = options || {};
+
+  // Forward caller abort signal if supplied
+  if (optionSignal) {
+    if (optionSignal.aborted) {
+      controller.abort();
+    } else {
+      optionSignal.addEventListener('abort', () => controller.abort(), { once: true });
+    }
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...restOptions,
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...(optionHeaders || {})
+      }
+    });
+  } catch (err: any) {
+    clearTimeout(timeoutId);
+    if (err?.name === 'AbortError') {
+      throw new Error('Request timed out. Please check your connection and try again.');
+    }
+    throw err;
+  }
+  clearTimeout(timeoutId);
 
   if (!response.ok) {
     let errorMsg = `HTTP Error ${response.status}: ${response.statusText}`;
     try {
-      const errJson = await response.json();
-      if (errJson?.error) errorMsg = errJson.error;
+      const text = await response.text();
+      if (text) {
+        try {
+          const errJson = JSON.parse(text);
+          if (errJson?.error) errorMsg = String(errJson.error);
+        } catch {
+          errorMsg = text.slice(0, 200);
+        }
+      }
     } catch {
-      // ignore
+      // ignore body read error
     }
     throw new Error(errorMsg);
   }
 
-  return response.json();
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  const text = await response.text();
+  if (!text) {
+    return undefined as T;
+  }
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new Error('Server returned an unexpected non-JSON response.');
+  }
 }
 
 export interface ApiHealthResponse {
@@ -165,7 +208,7 @@ export const portfolioApi = {
   },
 
   async getPublicationById(id: string): Promise<Publication> {
-    const res = await request<{ success: boolean; data: Publication }>(`/publications/${id}`);
+    const res = await request<{ success: boolean; data: Publication }>(`/publications/${encodeURIComponent(id)}`);
     return res.data;
   },
 
@@ -178,7 +221,7 @@ export const portfolioApi = {
   },
 
   async updatePublication(id: string, pub: Partial<Publication>): Promise<Publication> {
-    const res = await request<{ success: boolean; data: Publication }>(`/publications/${id}`, {
+    const res = await request<{ success: boolean; data: Publication }>(`/publications/${encodeURIComponent(id)}`, {
       method: 'PUT',
       body: JSON.stringify(pub)
     });
@@ -186,11 +229,11 @@ export const portfolioApi = {
   },
 
   async deletePublication(id: string): Promise<void> {
-    await request(`/publications/${id}`, { method: 'DELETE' });
+    await request(`/publications/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
 
   async setPublicationNote(id: string, note: string): Promise<Publication> {
-    const res = await request<{ success: boolean; data: Publication }>(`/publications/${id}/note`, {
+    const res = await request<{ success: boolean; data: Publication }>(`/publications/${encodeURIComponent(id)}/note`, {
       method: 'POST',
       body: JSON.stringify({ note })
     });
@@ -198,7 +241,7 @@ export const portfolioApi = {
   },
 
   async togglePublicationBookmark(id: string, isSavedOffline?: boolean): Promise<Publication> {
-    const res = await request<{ success: boolean; data: Publication }>(`/publications/${id}/bookmark`, {
+    const res = await request<{ success: boolean; data: Publication }>(`/publications/${encodeURIComponent(id)}/bookmark`, {
       method: 'PATCH',
       body: JSON.stringify({ isSavedOffline })
     });
@@ -217,7 +260,7 @@ export const portfolioApi = {
   },
 
   async getBlogPostById(id: string): Promise<BlogPost> {
-    const res = await request<{ success: boolean; data: BlogPost }>(`/blog-posts/${id}`);
+    const res = await request<{ success: boolean; data: BlogPost }>(`/blog-posts/${encodeURIComponent(id)}`);
     return res.data;
   },
 
@@ -230,7 +273,7 @@ export const portfolioApi = {
   },
 
   async updateBlogPost(id: string, post: Partial<BlogPost>): Promise<BlogPost> {
-    const res = await request<{ success: boolean; data: BlogPost }>(`/blog-posts/${id}`, {
+    const res = await request<{ success: boolean; data: BlogPost }>(`/blog-posts/${encodeURIComponent(id)}`, {
       method: 'PUT',
       body: JSON.stringify(post)
     });
@@ -238,11 +281,11 @@ export const portfolioApi = {
   },
 
   async deleteBlogPost(id: string): Promise<void> {
-    await request(`/blog-posts/${id}`, { method: 'DELETE' });
+    await request(`/blog-posts/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
 
   async likeBlogPost(id: string, userId?: string): Promise<{ post: BlogPost; isLiked: boolean }> {
-    const res = await request<{ success: boolean; data: { post: BlogPost; isLiked: boolean } }>(`/blog-posts/${id}/like`, {
+    const res = await request<{ success: boolean; data: { post: BlogPost; isLiked: boolean } }>(`/blog-posts/${encodeURIComponent(id)}/like`, {
       method: 'POST',
       body: JSON.stringify({ userId })
     });
@@ -250,7 +293,7 @@ export const portfolioApi = {
   },
 
   async toggleBlogBookmark(id: string, isSavedOffline?: boolean): Promise<BlogPost> {
-    const res = await request<{ success: boolean; data: BlogPost }>(`/blog-posts/${id}/bookmark`, {
+    const res = await request<{ success: boolean; data: BlogPost }>(`/blog-posts/${encodeURIComponent(id)}/bookmark`, {
       method: 'PATCH',
       body: JSON.stringify({ isSavedOffline })
     });
@@ -258,7 +301,7 @@ export const portfolioApi = {
   },
 
   async addBlogComment(id: string, comment: any): Promise<any> {
-    const res = await request<{ success: boolean; data: any }>(`/blog-posts/${id}/comments`, {
+    const res = await request<{ success: boolean; data: any }>(`/blog-posts/${encodeURIComponent(id)}/comments`, {
       method: 'POST',
       body: JSON.stringify(comment)
     });
@@ -276,7 +319,7 @@ export const portfolioApi = {
   },
 
   async getGalleryById(id: string): Promise<GalleryItem> {
-    const res = await request<{ success: boolean; data: GalleryItem }>(`/gallery/${id}`);
+    const res = await request<{ success: boolean; data: GalleryItem }>(`/gallery/${encodeURIComponent(id)}`);
     return res.data;
   },
 
@@ -289,7 +332,7 @@ export const portfolioApi = {
   },
 
   async updateGalleryItem(id: string, item: Partial<GalleryItem>): Promise<GalleryItem> {
-    const res = await request<{ success: boolean; data: GalleryItem }>(`/gallery/${id}`, {
+    const res = await request<{ success: boolean; data: GalleryItem }>(`/gallery/${encodeURIComponent(id)}`, {
       method: 'PUT',
       body: JSON.stringify(item)
     });
@@ -297,11 +340,11 @@ export const portfolioApi = {
   },
 
   async deleteGalleryItem(id: string): Promise<void> {
-    await request(`/gallery/${id}`, { method: 'DELETE' });
+    await request(`/gallery/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
 
   async setGalleryNote(id: string, note: string): Promise<GalleryItem> {
-    const res = await request<{ success: boolean; data: GalleryItem }>(`/gallery/${id}/note`, {
+    const res = await request<{ success: boolean; data: GalleryItem }>(`/gallery/${encodeURIComponent(id)}/note`, {
       method: 'POST',
       body: JSON.stringify({ note })
     });
@@ -309,7 +352,7 @@ export const portfolioApi = {
   },
 
   async toggleGalleryBookmark(id: string, isSavedOffline?: boolean): Promise<GalleryItem> {
-    const res = await request<{ success: boolean; data: GalleryItem }>(`/gallery/${id}/bookmark`, {
+    const res = await request<{ success: boolean; data: GalleryItem }>(`/gallery/${encodeURIComponent(id)}/bookmark`, {
       method: 'PATCH',
       body: JSON.stringify({ isSavedOffline })
     });
@@ -331,7 +374,7 @@ export const portfolioApi = {
   },
 
   async updateTask(id: string, patch: Partial<TaskReminder>): Promise<TaskReminder> {
-    const res = await request<{ success: boolean; data: TaskReminder }>(`/tasks/${id}`, {
+    const res = await request<{ success: boolean; data: TaskReminder }>(`/tasks/${encodeURIComponent(id)}`, {
       method: 'PUT',
       body: JSON.stringify(patch)
     });
@@ -339,7 +382,7 @@ export const portfolioApi = {
   },
 
   async deleteTask(id: string): Promise<void> {
-    await request(`/tasks/${id}`, { method: 'DELETE' });
+    await request(`/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
 
   // Analytics
@@ -371,7 +414,7 @@ export const portfolioApi = {
   },
 
   async updateMessageStatus(id: string, status: string): Promise<ContactMessage> {
-    const res = await request<{ success: boolean; data: ContactMessage }>(`/messages/${id}/status`, {
+    const res = await request<{ success: boolean; data: ContactMessage }>(`/messages/${encodeURIComponent(id)}/status`, {
       method: 'PATCH',
       body: JSON.stringify({ status })
     });
@@ -379,7 +422,7 @@ export const portfolioApi = {
   },
 
   async deleteMessage(id: string): Promise<void> {
-    await request(`/messages/${id}`, { method: 'DELETE' });
+    await request(`/messages/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
 
   // Active Sessions
@@ -397,7 +440,7 @@ export const portfolioApi = {
   },
 
   async deleteSession(id: string): Promise<void> {
-    await request(`/sessions/${id}`, { method: 'DELETE' });
+    await request(`/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
 
   // Newsletter Subscribers
@@ -415,7 +458,7 @@ export const portfolioApi = {
   },
 
   async deleteSubscriber(id: string): Promise<void> {
-    await request(`/subscribers/${id}`, { method: 'DELETE' });
+    await request(`/subscribers/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
 
   // Researcher Submissions
@@ -438,7 +481,7 @@ export const portfolioApi = {
     notes?: string,
     reviewedBy?: string
   ): Promise<ResearcherSubmission> {
-    const res = await request<{ success: boolean; data: ResearcherSubmission }>(`/submissions/${id}/review`, {
+    const res = await request<{ success: boolean; data: ResearcherSubmission }>(`/submissions/${encodeURIComponent(id)}/review`, {
       method: 'PATCH',
       body: JSON.stringify({ status, notes, reviewedBy })
     });

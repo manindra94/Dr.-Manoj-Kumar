@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Save, BookOpen, Upload, Camera, Image as ImageIcon } from 'lucide-react';
 import { localDB } from '../../lib/db';
+import { validateImageFile } from '../../lib/url';
 import { BlogPost } from '../../types';
 
 interface BlogPostModalProps {
@@ -36,8 +37,8 @@ export const BlogPostModal: React.FC<BlogPostModalProps> = ({
       setContent(postToEdit.content);
       setDate(postToEdit.date);
       setStatus(postToEdit.status);
-      setReadTime(postToEdit.readTime);
-      setTags(postToEdit.tags.join(', '));
+      setReadTime(postToEdit.readTime || '10 MIN');
+      setTags(Array.isArray(postToEdit.tags) ? postToEdit.tags.join(', ') : '');
       setImageUrl(postToEdit.imageUrl || '');
       setIsFeatured(!!postToEdit.isFeatured);
     } else {
@@ -59,17 +60,21 @@ export const BlogPostModal: React.FC<BlogPostModalProps> = ({
 
   const handleFileUpload = (file: File) => {
     setUploadError(null);
-    if (!file.type.startsWith('image/')) {
-      setUploadError('Please select a valid image file (PNG, JPG, WebP, etc.).');
+    const errMsg = validateImageFile(file);
+    if (errMsg) {
+      setUploadError(errMsg);
       return;
     }
 
     const reader = new FileReader();
     reader.onload = (e) => {
-      const result = e.target?.result as string;
+      const result = typeof e.target?.result === 'string' ? e.target.result : '';
       if (result) {
         setImageUrl(result);
       }
+    };
+    reader.onerror = () => {
+      setUploadError('Failed to read image file. Please try again.');
     };
     reader.readAsDataURL(file);
   };
@@ -105,37 +110,42 @@ export const BlogPostModal: React.FC<BlogPostModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setUploadError(null);
     const tagArray = tags.split(',').map((t) => t.trim()).filter(Boolean);
 
-    if (postToEdit) {
-      await localDB.updateBlogPost(postToEdit.id, {
-        logCode,
-        title,
-        excerpt,
-        content,
-        date,
-        status,
-        readTime,
-        tags: tagArray,
-        imageUrl: imageUrl || undefined,
-        isFeatured
-      });
-    } else {
-      await localDB.addBlogPost({
-        logCode,
-        title,
-        excerpt,
-        content,
-        date,
-        status,
-        readTime,
-        tags: tagArray,
-        imageUrl: imageUrl || undefined,
-        isFeatured
-      });
-    }
+    try {
+      if (postToEdit) {
+        await localDB.updateBlogPost(postToEdit.id, {
+          logCode,
+          title: title.trim(),
+          excerpt,
+          content,
+          date,
+          status,
+          readTime,
+          tags: tagArray,
+          imageUrl: imageUrl || undefined,
+          isFeatured
+        });
+      } else {
+        await localDB.addBlogPost({
+          logCode,
+          title: title.trim(),
+          excerpt,
+          content,
+          date,
+          status,
+          readTime,
+          tags: tagArray,
+          imageUrl: imageUrl || undefined,
+          isFeatured
+        });
+      }
 
-    onClose();
+      onClose();
+    } catch (err: any) {
+      setUploadError(err?.message || 'Unable to save blog post. Please try again.');
+    }
   };
 
   return (

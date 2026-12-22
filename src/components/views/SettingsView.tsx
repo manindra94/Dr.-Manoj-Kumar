@@ -47,6 +47,7 @@ import {
   RotateCcw
 } from 'lucide-react';
 import { localDB, StorageState } from '../../lib/db';
+import { safeFormatDate } from '../../lib/url';
 import { useAuth } from '../../lib/AuthContext';
 import { supabaseService, SupabaseHealthStatus } from '../../lib/supabaseService';
 import { SUPABASE_PROJECT_ID, SUPABASE_URL, SUPABASE_ANON_KEY } from '../../lib/supabase';
@@ -152,19 +153,29 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   };
 
-  const handleCopySqlSchema = () => {
-    const sql = supabaseService.getSupabaseDDLScript();
-    navigator.clipboard.writeText(sql);
-    setSqlCopied(true);
-    setTimeout(() => setSqlCopied(false), 2500);
-    setActionNotice('Supabase PostgreSQL SQL script copied to clipboard! Paste in Supabase SQL Editor.');
-    setTimeout(() => setActionNotice(null), 4000);
+  const handleCopySqlSchema = async () => {
+    try {
+      const sql = supabaseService.getSupabaseDDLScript();
+      await navigator.clipboard.writeText(sql);
+      setSqlCopied(true);
+      setTimeout(() => setSqlCopied(false), 2500);
+      setActionNotice('Supabase PostgreSQL SQL script copied to clipboard! Paste in Supabase SQL Editor.');
+      setTimeout(() => setActionNotice(null), 4000);
+    } catch {
+      setActionNotice('Unable to copy SQL script automatically. Please copy it manually from the box below.');
+      setTimeout(() => setActionNotice(null), 4000);
+    }
   };
 
-  const handleCopyApiKey = () => {
-    navigator.clipboard.writeText(SUPABASE_ANON_KEY);
-    setApiKeyCopied(true);
-    setTimeout(() => setApiKeyCopied(false), 2000);
+  const handleCopyApiKey = async () => {
+    try {
+      await navigator.clipboard.writeText(SUPABASE_ANON_KEY);
+      setApiKeyCopied(true);
+      setTimeout(() => setApiKeyCopied(false), 2000);
+    } catch {
+      setActionNotice('Unable to copy key automatically.');
+      setTimeout(() => setActionNotice(null), 3000);
+    }
   };
 
   const handleApproveSubmission = async (sub: ResearcherSubmission) => {
@@ -172,60 +183,71 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     const adminName = user?.displayName || 'Dr. Manoj Kumar (Admin)';
     const payload = sub.raw_payload || {};
 
-    // 1. Convert to live database item in SQLite + Firestore + Supabase
-    if (sub.submission_type === 'publication') {
-      await localDB.addPublication({
-        title: sub.title,
-        type: payload.type || 'Journal',
-        year: Number(payload.year) || new Date().getFullYear(),
-        authors: payload.authors || sub.researcher_name,
-        journal: payload.journal || payload.target_journal || 'CSIR-IMMT Laboratory Review',
-        doi: payload.doi || undefined,
-        abstract: sub.description || payload.abstract || '',
-        tags: Array.isArray(payload.tags) ? payload.tags : ['Research'],
-        citations: 0,
-        url: payload.doi ? `https://doi.org/${payload.doi}` : 'https://immt.res.in',
-        coverImage: payload.coverImage
-      });
-    } else if (sub.submission_type === 'blog') {
-      await localDB.addBlogPost({
-        logCode: `LOG_SUB_${Date.now().toString().slice(-4)}`,
-        title: sub.title,
-        date: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-        readTime: payload.readTime || '4 MIN',
-        excerpt: (sub.description || payload.content || sub.title).slice(0, 160),
-        content: payload.content || sub.description,
-        status: 'PUBLISHED',
-        tags: Array.isArray(payload.tags) ? payload.tags : ['Lab Dispatch'],
-        imageUrl: payload.imageUrl || undefined
-      });
-    } else if (sub.submission_type === 'gallery') {
-      await localDB.addGalleryItem({
-        title: sub.title,
-        category: (payload.technique || sub.category || 'Microstructure') as any,
-        imageUrl: payload.imageUrl || 'https://images.unsplash.com/photo-1507413245164-6160d8298b31?auto=format&fit=crop&q=80&w=800',
-        description: sub.description || payload.caption || 'Micrograph from researcher submission.',
-        scaleBar: payload.magnification || '5000x'
-      });
+    try {
+      // 1. Convert to live database item in SQLite + Firestore + Supabase
+      if (sub.submission_type === 'publication') {
+        const cleanDoi = typeof payload.doi === 'string' ? payload.doi.trim().replace(/^https?:\/\/doi\.org\//i, '') : '';
+        await localDB.addPublication({
+          title: sub.title,
+          type: payload.type || 'Journal',
+          year: Number(payload.year) || new Date().getFullYear(),
+          authors: payload.authors || sub.researcher_name,
+          journal: payload.journal || payload.target_journal || 'CSIR-IMMT Laboratory Review',
+          doi: cleanDoi || undefined,
+          abstract: sub.description || payload.abstract || '',
+          tags: Array.isArray(payload.tags) ? payload.tags : ['Research'],
+          citations: 0,
+          url: cleanDoi ? `https://doi.org/${cleanDoi}` : 'https://immt.res.in',
+          coverImage: payload.coverImage
+        });
+      } else if (sub.submission_type === 'blog') {
+        await localDB.addBlogPost({
+          logCode: `LOG_SUB_${Date.now().toString().slice(-4)}`,
+          title: sub.title,
+          date: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+          readTime: payload.readTime || '4 MIN',
+          excerpt: (sub.description || payload.content || sub.title).slice(0, 160),
+          content: payload.content || sub.description,
+          status: 'PUBLISHED',
+          tags: Array.isArray(payload.tags) ? payload.tags : ['Lab Dispatch'],
+          imageUrl: payload.imageUrl || undefined
+        });
+      } else if (sub.submission_type === 'gallery') {
+        await localDB.addGalleryItem({
+          title: sub.title,
+          category: (payload.technique || sub.category || 'Microstructure') as any,
+          imageUrl: payload.imageUrl || 'https://images.unsplash.com/photo-1507413245164-6160d8298b31?auto=format&fit=crop&q=80&w=800',
+          description: sub.description || payload.caption || 'Micrograph from researcher submission.',
+          scaleBar: payload.magnification || '5000x'
+        });
+      }
+
+      // 2. Mark reviewed across SQLite + Firestore + Supabase
+      await localDB.reviewResearcherSubmission(sub.id, 'approved', note, adminName);
+      localDB.addTelemetry(`Approved researcher submission: "${sub.title}" by ${sub.researcher_name}`, 'sync', 'success');
+
+      setActionNotice(`Submission "${sub.title}" approved and published to SQLite & cloud!`);
+      setTimeout(() => setActionNotice(null), 4000);
+    } catch (err: any) {
+      setActionNotice(`Approval error: ${err?.message || 'Unable to publish submission.'}`);
+      setTimeout(() => setActionNotice(null), 4000);
     }
-
-    // 2. Mark reviewed across SQLite + Firestore + Supabase
-    await localDB.reviewResearcherSubmission(sub.id, 'approved', note, adminName);
-    localDB.addTelemetry(`Approved researcher submission: "${sub.title}" by ${sub.researcher_name}`, 'sync', 'success');
-
-    setActionNotice(`Submission "${sub.title}" approved and published to SQLite & cloud!`);
-    setTimeout(() => setActionNotice(null), 4000);
   };
 
   const handleRejectSubmission = async (sub: ResearcherSubmission) => {
     const note = reviewNoteInput[sub.id] || 'Submission requires revision before inclusion.';
     const adminName = user?.displayName || 'Dr. Manoj Kumar (Admin)';
 
-    await localDB.reviewResearcherSubmission(sub.id, 'rejected', note, adminName);
-    localDB.addTelemetry(`Rejected researcher submission: "${sub.title}"`, 'sync', 'warning');
+    try {
+      await localDB.reviewResearcherSubmission(sub.id, 'rejected', note, adminName);
+      localDB.addTelemetry(`Rejected researcher submission: "${sub.title}"`, 'sync', 'warning');
 
-    setActionNotice(`Submission marked as rejected with feedback.`);
-    setTimeout(() => setActionNotice(null), 3000);
+      setActionNotice(`Submission marked as rejected with feedback.`);
+      setTimeout(() => setActionNotice(null), 3000);
+    } catch (err: any) {
+      setActionNotice(`Rejection error: ${err?.message || 'Unable to update submission status.'}`);
+      setTimeout(() => setActionNotice(null), 4000);
+    }
   };
 
   const handleGeneratePassphrase = () => {
@@ -238,41 +260,66 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     localDB.addTelemetry('New 256-bit AES encryption passkey generated', 'security', 'success');
   };
 
-  const handleCopyPassphrase = () => {
-    navigator.clipboard.writeText(generatedPassphrase);
-    setPassphraseCopied(true);
-    setTimeout(() => setPassphraseCopied(false), 2000);
+  const handleCopyPassphrase = async () => {
+    try {
+      await navigator.clipboard.writeText(generatedPassphrase);
+      setPassphraseCopied(true);
+      setTimeout(() => setPassphraseCopied(false), 2000);
+    } catch {
+      setActionNotice('Unable to copy passphrase automatically.');
+      setTimeout(() => setActionNotice(null), 3000);
+    }
   };
 
   const handleBackupExport = () => {
-    const backupJson = JSON.stringify(dbState, null, 2);
-    const blob = new Blob([backupJson], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `CSIR_IMMT_Firestore_Backup_${new Date().toISOString().split('T')[0]}.json`;
-    link.click();
-    URL.revokeObjectURL(url);
-    setActionNotice('Full JSON backup downloaded successfully.');
-    setTimeout(() => setActionNotice(null), 3000);
+    try {
+      const backupJson = JSON.stringify(dbState, null, 2);
+      const blob = new Blob([backupJson], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `CSIR_IMMT_Firestore_Backup_${new Date().toISOString().split('T')[0]}.json`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setActionNotice('Full JSON backup downloaded successfully.');
+      setTimeout(() => setActionNotice(null), 3000);
+    } catch (err: any) {
+      setActionNotice(`Backup export failed: ${err?.message || 'Unexpected error.'}`);
+      setTimeout(() => setActionNotice(null), 4000);
+    }
   };
 
   const handleMarkMessageRead = async (id: string) => {
-    await localDB.markMessageAsRead(id);
+    try {
+      await localDB.markMessageAsRead(id);
+    } catch (err: any) {
+      setActionNotice(`Could not update message: ${err?.message || 'Unexpected error.'}`);
+      setTimeout(() => setActionNotice(null), 3000);
+    }
   };
 
   const handleDeleteMessage = async (id: string) => {
     setPendingDeleteMessageId(null);
-    await localDB.deleteMessage(id);
-    setActionNotice('Inquiry message removed from database.');
-    setTimeout(() => setActionNotice(null), 3000);
+    try {
+      await localDB.deleteMessage(id);
+      setActionNotice('Inquiry message removed from database.');
+      setTimeout(() => setActionNotice(null), 3000);
+    } catch (err: any) {
+      setActionNotice(`Delete error: ${err?.message || 'Unable to remove message.'}`);
+      setTimeout(() => setActionNotice(null), 4000);
+    }
   };
 
   const handleDeleteSubscriber = async (id: string) => {
     setPendingDeleteSubscriberId(null);
-    await localDB.deleteSubscriber(id);
-    setActionNotice('Newsletter subscriber removed.');
-    setTimeout(() => setActionNotice(null), 3000);
+    try {
+      await localDB.deleteSubscriber(id);
+      setActionNotice('Newsletter subscriber removed.');
+      setTimeout(() => setActionNotice(null), 3000);
+    } catch (err: any) {
+      setActionNotice(`Delete error: ${err?.message || 'Unable to remove subscriber.'}`);
+      setTimeout(() => setActionNotice(null), 4000);
+    }
   };
 
   const unreadMessages = dbState.messages ? dbState.messages.filter((m) => m.status === 'UNREAD').length : 0;
@@ -594,7 +641,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="text-slate-400">
-                          {msg.createdAt ? new Date(msg.createdAt).toLocaleString() : ''}
+                          {msg.createdAt ? safeFormatDate(msg.createdAt) : ''}
                         </span>
                         <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                           msg.status === 'UNREAD' ? 'bg-[#ffc640] text-[#051424]' : 'bg-[#122131] text-slate-400'
@@ -761,7 +808,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           </span>
 
                           <span className="text-slate-500 text-[10px]">
-                            {new Date(sub.created_at).toLocaleDateString()}
+                            {safeFormatDate(sub.created_at, undefined, { dateStyle: 'medium' })}
                           </span>
                         </div>
                       </div>
@@ -982,7 +1029,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <div className="flex items-center gap-2">
                       <span className="text-emerald-400 text-[10px] font-bold uppercase">SUPABASE SYNCED</span>
                       <button
-                        onClick={() => localDB.deletePublication(pub.id)}
+                        onClick={() => localDB.deletePublication(pub.id).catch((err) => console.warn('Delete pub error:', err))}
                         className="p-1 rounded text-red-400 hover:bg-red-950/50"
                         title="Delete publication"
                       >
@@ -1023,7 +1070,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <div className="flex items-center gap-2">
                       <span className="text-emerald-400 text-[10px] font-bold uppercase">SUPABASE SYNCED</span>
                       <button
-                        onClick={() => localDB.deleteBlogPost(post.id)}
+                        onClick={() => localDB.deleteBlogPost(post.id).catch((err) => console.warn('Delete post error:', err))}
                         className="p-1 rounded text-red-400 hover:bg-red-950/50"
                         title="Delete lab post"
                       >
@@ -1069,7 +1116,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <div className="flex items-center gap-2">
                       <span className="text-emerald-400 text-[10px] font-bold uppercase">SUPABASE SYNCED</span>
                       <button
-                        onClick={() => localDB.deleteGalleryItem(item.id)}
+                        onClick={() => localDB.deleteGalleryItem(item.id).catch((err) => console.warn('Delete gallery error:', err))}
                         className="p-1 rounded text-red-400 hover:bg-red-950/50"
                         title="Delete gallery figure"
                       >
@@ -1256,7 +1303,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         <span className="text-[#d4e4fa] font-bold">{sub.email}</span>
                         <span className="text-slate-400 ml-2">• {sub.status}</span>
                         {sub.subscribedAt && (
-                          <span className="text-slate-500 ml-2">({new Date(sub.subscribedAt).toLocaleDateString()})</span>
+                          <span className="text-slate-500 ml-2">({safeFormatDate(sub.subscribedAt, undefined, { dateStyle: 'medium' })})</span>
                         )}
                       </div>
                       {pendingDeleteSubscriberId === sub.id ? (

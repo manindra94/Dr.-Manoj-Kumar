@@ -23,6 +23,7 @@ import {
   X
 } from 'lucide-react';
 import { localDB, StorageState } from '../../lib/db';
+import { getSafeExternalUrl } from '../../lib/url';
 import { useAuth } from '../../lib/AuthContext';
 import { Publication } from '../../types';
 
@@ -78,18 +79,22 @@ export const PapersView: React.FC<PapersViewProps> = ({
     setNoteText('');
   };
 
-  const handleDatasetRequestSubmit = (e: React.FormEvent) => {
+  const handleDatasetRequestSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!requestDatasetPaper) return;
 
-    localDB.submitDatasetRequest({
-      paperId: requestDatasetPaper.id,
-      paperTitle: requestDatasetPaper.title,
-      requesterName: user?.displayName || 'Researcher',
-      requesterEmail: user?.email || 'researcher@csir-immt.res.in',
-      purpose: requestPurpose,
-      status: 'pending'
-    });
+    try {
+      await localDB.submitDatasetRequest({
+        paperId: requestDatasetPaper.id,
+        paperTitle: requestDatasetPaper.title,
+        requesterName: user?.displayName || 'Researcher',
+        requesterEmail: user?.email || 'researcher@csir-immt.res.in',
+        purpose: requestPurpose,
+        status: 'pending'
+      });
+    } catch (err) {
+      console.warn('Dataset request submission notice:', err);
+    }
 
     setRequestSubmitted(true);
     setTimeout(() => {
@@ -99,7 +104,8 @@ export const PapersView: React.FC<PapersViewProps> = ({
     }, 1500);
   };
 
-  const filteredPublications = dbState.publications.filter((pub) => {
+  const normalizedQuery = (searchQuery || '').toLowerCase();
+  const filteredPublications = (dbState.publications || []).filter((pub) => {
     let matchesFilter = true;
     if (activeFilter === 'Bookmarked') {
       matchesFilter = !!pub.isSavedOffline;
@@ -108,37 +114,55 @@ export const PapersView: React.FC<PapersViewProps> = ({
     }
 
     const matchesQuery =
-      pub.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      pub.abstract.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      pub.tags.some((t) => t.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      pub.authors.toLowerCase().includes(searchQuery.toLowerCase());
+      !normalizedQuery ||
+      String(pub.title || '').toLowerCase().includes(normalizedQuery) ||
+      String(pub.abstract || '').toLowerCase().includes(normalizedQuery) ||
+      (Array.isArray(pub.tags) && pub.tags.some((t) => String(t || '').toLowerCase().includes(normalizedQuery))) ||
+      String(pub.authors || '').toLowerCase().includes(normalizedQuery);
     return matchesFilter && matchesQuery;
   });
 
   const generateCitation = (pub: Publication, format: 'BibTeX' | 'APA' | 'IEEE') => {
-    const authorLast = pub.authors.split(',')[0].trim().replace(/\s+/g, '');
-    const citeKey = `${authorLast.toLowerCase()}${pub.year}`;
+    const authors = pub.authors || 'Unknown Author';
+    const authorLast = authors.split(',')[0].trim().replace(/\s+/g, '') || 'author';
+    const citeKey = `${authorLast.toLowerCase()}${pub.year || ''}`;
 
     if (format === 'BibTeX') {
       return `@article{${citeKey},
-  title={${pub.title}},
-  author={${pub.authors}},
-  journal={${pub.journal}},
-  year={${pub.year}},
+  title={${pub.title || ''}},
+  author={${authors}},
+  journal={${pub.journal || ''}},
+  year={${pub.year || ''}},
   doi={${pub.doi || 'N/A'}},
-  url={${pub.url}}
+  url={${pub.url || ''}}
 }`;
     } else if (format === 'APA') {
-      return `${pub.authors} (${pub.year}). ${pub.title}. ${pub.journal}. https://doi.org/${pub.doi || ''}`;
+      return `${authors} (${pub.year || 'n.d.'}). ${pub.title || ''}. ${pub.journal || ''}.${pub.doi ? ` https://doi.org/${pub.doi}` : ''}`;
     } else {
-      return `[1] ${pub.authors}, "${pub.title}," ${pub.journal}, ${pub.year}.`;
+      return `[1] ${authors}, "${pub.title || ''}," ${pub.journal || ''}, ${pub.year || 'n.d.'}.`;
     }
   };
 
-  const copyToClipboard = (text: string) => {
-    navigator.clipboard.writeText(text);
-    setCiteCopied(true);
-    setTimeout(() => setCiteCopied(false), 2000);
+  const copyToClipboard = async (text: string) => {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.focus();
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+      }
+      setCiteCopied(true);
+      setTimeout(() => setCiteCopied(false), 2000);
+    } catch (err) {
+      console.warn('Clipboard copy failed:', err);
+    }
   };
 
   return (
@@ -398,15 +422,17 @@ export const PapersView: React.FC<PapersViewProps> = ({
                   </button>
 
                   {/* External Link */}
-                  <a
-                    href={pub.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="px-3 py-1 rounded bg-[#ffc640] text-[#051424] font-bold hover:bg-[#e3aa00] flex items-center gap-1 transition-all"
-                  >
-                    <span>View Paper</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
+                  {getSafeExternalUrl(pub.url) && (
+                    <a
+                      href={getSafeExternalUrl(pub.url)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-1 rounded bg-[#ffc640] text-[#051424] font-bold hover:bg-[#e3aa00] flex items-center gap-1 transition-all"
+                    >
+                      <span>View Paper</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  )}
                 </div>
               </div>
             </article>

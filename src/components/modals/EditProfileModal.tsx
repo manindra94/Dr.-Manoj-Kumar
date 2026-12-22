@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Save, UserCheck, Upload, Camera, AlertCircle } from 'lucide-react';
 import { localDB } from '../../lib/db';
+import { validateImageFile } from '../../lib/url';
 
 interface EditProfileModalProps {
   isOpen: boolean;
@@ -20,7 +21,9 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({ isOpen, onCl
   const [heroTagline, setHeroTagline] = useState(initialProfile.heroTagline);
   const [heroDescription, setHeroDescription] = useState(initialProfile.heroDescription);
   const [avatarUrl, setAvatarUrl] = useState(initialProfile.avatarUrl);
-  const [specializations, setSpecializations] = useState(initialProfile.specializations.join(', '));
+  const [specializations, setSpecializations] = useState(
+    Array.isArray(initialProfile.specializations) ? initialProfile.specializations.join(', ') : ''
+  );
   const [isDragging, setIsDragging] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -62,7 +65,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({ isOpen, onCl
       setHeroTagline(p.heroTagline);
       setHeroDescription(p.heroDescription);
       setAvatarUrl(p.avatarUrl);
-      setSpecializations(p.specializations.join(', '));
+      setSpecializations(Array.isArray(p.specializations) ? p.specializations.join(', ') : '');
       setYearsExperience(p.stats.yearsExperience);
       setAffiliation(p.stats.affiliation);
       setPatentsFiled(p.stats.patentsFiled);
@@ -88,17 +91,21 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({ isOpen, onCl
 
   const handleFileUpload = (file: File) => {
     setUploadError(null);
-    if (!file.type.startsWith('image/')) {
-      setUploadError('Please select a valid image file (PNG, JPG, WebP, etc.).');
+    const errMsg = validateImageFile(file);
+    if (errMsg) {
+      setUploadError(errMsg);
       return;
     }
 
     const reader = new FileReader();
     reader.onload = (e) => {
-      const result = e.target?.result as string;
+      const result = typeof e.target?.result === 'string' ? e.target.result : '';
       if (result) {
         setAvatarUrl(result);
       }
+    };
+    reader.onerror = () => {
+      setUploadError('Failed to read image file. Please try again.');
     };
     reader.readAsDataURL(file);
   };

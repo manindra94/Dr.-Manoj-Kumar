@@ -133,11 +133,11 @@ export const BlogView: React.FC<BlogViewProps> = ({
     if (!searchQuery.trim()) return true;
     const q = searchQuery.toLowerCase().trim();
     return (
-      post.title.toLowerCase().includes(q) ||
-      post.excerpt.toLowerCase().includes(q) ||
-      post.content.toLowerCase().includes(q) ||
-      post.logCode.toLowerCase().includes(q) ||
-      (post.tags && post.tags.some((t) => t.toLowerCase().includes(q)))
+      String(post.title || '').toLowerCase().includes(q) ||
+      String(post.excerpt || '').toLowerCase().includes(q) ||
+      String(post.content || '').toLowerCase().includes(q) ||
+      String(post.logCode || '').toLowerCase().includes(q) ||
+      (Array.isArray(post.tags) && post.tags.some((t) => String(t || '').toLowerCase().includes(q)))
     );
   });
 

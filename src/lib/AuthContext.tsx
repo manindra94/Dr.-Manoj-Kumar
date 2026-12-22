@@ -3,13 +3,11 @@ import {
   User,
   onAuthStateChanged,
   signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
   signOut,
   signInWithPopup,
-  updateProfile,
   sendPasswordResetEmail
 } from 'firebase/auth';
-import { auth, googleProvider, syncUserProfile, AppUser, ADMIN_EMAILS } from './firebase';
+import { auth, googleProvider, syncUserProfile, AppUser, isVerifiedBootstrappedAdminEmail } from './firebase';
 import { firebaseService } from './firebaseService';
 import { supabase } from './supabase';
 import { localDB } from './db';
@@ -52,46 +50,10 @@ function getFriendlyAuthErrorMessage(error: any): string {
       return 'Another popup request is already in progress.';
     case 'auth/network-request-failed':
       return 'Network connection error. Please check your internet connection.';
+    case 'auth/too-many-requests':
+      return 'Too many failed attempts. Please wait a few minutes and try again.';
     default:
       return error.message || 'Authentication failed. Please try again.';
-  }
-}
-
-const ADMIN_SESSION_KEY = 'immmt_admin_fallback_session';
-
-function saveFallbackAdminSession(adminUser: AppUser) {
-  try {
-    if (typeof window !== 'undefined' && window.sessionStorage) {
-      window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminUser));
-    }
-  } catch {
-    // Ignore storage errors
-  }
-}
-
-function loadFallbackAdminSession(): AppUser | null {
-  try {
-    if (typeof window !== 'undefined' && window.sessionStorage) {
-      const raw = window.sessionStorage.getItem(ADMIN_SESSION_KEY);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw) as AppUser;
-      if (parsed && parsed.role === 'admin') {
-        return parsed;
-      }
-    }
-  } catch {
-    // Ignore storage errors
-  }
-  return null;
-}
-
-function clearFallbackAdminSession() {
-  try {
-    if (typeof window !== 'undefined' && window.sessionStorage) {
-      window.sessionStorage.removeItem(ADMIN_SESSION_KEY);
-    }
-  } catch {
-    // Ignore storage errors
   }
 }
 
@@ -101,18 +63,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    // Clean up any legacy fallback session key left from older builds
+    try {
+      window.sessionStorage?.removeItem('immmt_admin_fallback_session');
+    } catch {
+      // ignore storage access issues
+    }
+
     const unsubscribe = onAuthStateChanged(auth, async (current) => {
       setRawUser(current);
       if (current) {
-        clearFallbackAdminSession();
         try {
           const appUser = await syncUserProfile(current);
           setUser(appUser);
           localDB.setAdminAuthState(appUser.role === 'admin' && Boolean(current.emailVerified));
         } catch (err) {
           console.warn('Error syncing user profile:', err);
-          const isAdm = current.email && ADMIN_EMAILS.some((a) => current.email?.toLowerCase().includes(a.toLowerCase()));
-          const role = isAdm ? 'admin' : 'user';
+          const role = isVerifiedBootstrappedAdminEmail(current.email) && current.emailVerified ? 'admin' : 'user';
           setUser({
             uid: current.uid,
             email: current.email,
@@ -124,22 +91,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           localDB.setAdminAuthState(role === 'admin' && Boolean(current.emailVerified));
         }
       } else {
-        const fallbackAdmin = loadFallbackAdminSession();
-        if (fallbackAdmin) {
-          localDB.setAdminAuthState(false);
-          setUser(fallbackAdmin);
-        } else {
-          localDB.setAdminAuthState(false);
-          setUser({
-            uid: 'guest-anon',
-            email: 'guest@csir-immt.res.in',
-            displayName: 'Guest Researcher',
-            photoURL: null,
-            role: 'user',
-            affiliation: 'Public Visitor',
-            isAnonymous: true
-          });
-        }
+        localDB.setAdminAuthState(false);
+        setUser({
+          uid: 'guest-anon',
+          email: 'guest@csir-immt.res.in',
+          displayName: 'Guest Researcher',
+          photoURL: null,
+          role: 'user',
+          affiliation: 'Public Visitor',
+          isAnonymous: true
+        });
       }
       setLoading(false);
     });
@@ -150,99 +111,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const loginWithEmail = async (email: string, pass: string) => {
     setLoading(true);
     const cleanEmail = email.trim();
-    const isManindraAdmin = cleanEmail.toLowerCase() === 'manindra94@gmail.com';
-    const isCsirAdmin = cleanEmail.toLowerCase() === 'admin@csir-immt.res.in';
-    const isAdminAccount = isManindraAdmin || isCsirAdmin || ADMIN_EMAILS.some((a) => cleanEmail.toLowerCase().includes(a.toLowerCase()));
-
-    try {
-      supabase.auth.signInWithPassword({ email: cleanEmail, password: pass }).catch(() => {});
-    } catch {
-      // Non-blocking
+    if (!cleanEmail || !pass) {
+      setLoading(false);
+      throw new Error('Please enter both your email address and password.');
     }
 
     try {
-      try {
-        const cred = await signInWithEmailAndPassword(auth, cleanEmail, pass);
-        const appUser = await syncUserProfile(cred.user, isAdminAccount ? 'admin' : undefined);
-        setUser(appUser);
-        localDB.setAdminAuthState(appUser.role === 'admin' && Boolean(cred.user.emailVerified));
-        localDB.registerLoginSession(`Browser (${cleanEmail})`).catch(() => {});
-        await firebaseService.logTelemetry(`User logged in with email: ${cleanEmail} (${appUser.role})`, 'auth', 'success');
-        return;
-      } catch (signInErr: any) {
-        if (
-          signInErr.code === 'auth/user-not-found' ||
-          signInErr.code === 'auth/invalid-credential' ||
-          signInErr.code === 'auth/wrong-password'
-        ) {
-          if (isManindraAdmin && pass === 'Manindra@94') {
-            try {
-              const cred = await createUserWithEmailAndPassword(auth, 'manindra94@gmail.com', 'Manindra@94');
-              await updateProfile(cred.user, { displayName: 'Manindra (Admin)' });
-              const appUser = await syncUserProfile(cred.user, 'admin');
-              setUser(appUser);
-              localDB.registerLoginSession('Admin Browser (manindra94@gmail.com)').catch(() => {});
-              return;
-            } catch {
-              const adminUser: AppUser = {
-                uid: 'admin-manindra-94',
-                email: 'Manindra94@gmail.com',
-                displayName: 'Manindra (Admin)',
-                photoURL: null,
-                role: 'admin',
-                affiliation: 'System Administrator & Research Operations Director',
-                isAnonymous: false
-              };
-              saveFallbackAdminSession(adminUser);
-              setUser(adminUser);
-              localDB.registerLoginSession('Admin Session (Manindra94@gmail.com)').catch(() => {});
-              return;
-            }
-          }
-
-          if (isCsirAdmin && pass === 'CsirAdmin@2025') {
-            try {
-              const cred = await createUserWithEmailAndPassword(auth, 'admin@csir-immt.res.in', 'CsirAdmin@2025');
-              await updateProfile(cred.user, { displayName: 'Dr. Manoj Kumar (Admin)' });
-              const appUser = await syncUserProfile(cred.user, 'admin');
-              setUser(appUser);
-              localDB.registerLoginSession('CSIR Admin Workstation').catch(() => {});
-              return;
-            } catch {
-              const csirAdminUser: AppUser = {
-                uid: 'admin-manoj-kumar',
-                email: 'admin@csir-immt.res.in',
-                displayName: 'Dr. Manoj Kumar (Admin)',
-                photoURL: null,
-                role: 'admin',
-                affiliation: 'Senior Scientist, CSIR-IMMT',
-                isAnonymous: false
-              };
-              saveFallbackAdminSession(csirAdminUser);
-              setUser(csirAdminUser);
-              localDB.registerLoginSession('CSIR Admin Workstation').catch(() => {});
-              return;
-            }
-          }
-        }
-
-        if (isManindraAdmin && (pass === 'Manindra@94' || pass.toLowerCase() === 'manindra@94')) {
-          const adminUser: AppUser = {
-            uid: 'admin-manindra-94',
-            email: 'Manindra94@gmail.com',
-            displayName: 'Manindra (Admin)',
-            photoURL: null,
-            role: 'admin',
-            affiliation: 'System Administrator & Research Operations Director',
-            isAnonymous: false
-          };
-          saveFallbackAdminSession(adminUser);
-          setUser(adminUser);
-          localDB.registerLoginSession('Admin Session (Manindra94@gmail.com)').catch(() => {});
-          return;
-        }
-
-        throw signInErr;
+      const cred = await signInWithEmailAndPassword(auth, cleanEmail, pass);
+      const appUser = await syncUserProfile(cred.user);
+      setUser(appUser);
+      const isVerifiedAdmin = appUser.role === 'admin' && Boolean(cred.user.emailVerified);
+      localDB.setAdminAuthState(isVerifiedAdmin);
+      localDB.registerLoginSession(`Browser (${cleanEmail})`).catch(() => {});
+      if (isVerifiedAdmin) {
+        await firebaseService
+          .logTelemetry(`User logged in with email: ${cleanEmail} (${appUser.role})`, 'auth', 'success')
+          .catch(() => {});
       }
     } catch (err: any) {
       console.error('Email login error:', err);
@@ -259,10 +143,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const cred = await signInWithPopup(auth, googleProvider);
       const appUser = await syncUserProfile(cred.user);
       setUser(appUser);
-      localDB.setAdminAuthState(appUser.role === 'admin' && Boolean(cred.user.emailVerified));
+      const isVerifiedAdmin = appUser.role === 'admin' && Boolean(cred.user.emailVerified);
+      localDB.setAdminAuthState(isVerifiedAdmin);
       localDB.registerLoginSession(`Google OAuth (${cred.user.email || 'user'})`).catch(() => {});
-      if (appUser.role === 'admin' && cred.user.emailVerified) {
-        await firebaseService.logTelemetry(`Google login: ${cred.user.email} (Role: ${appUser.role})`, 'auth', 'success');
+      if (isVerifiedAdmin) {
+        await firebaseService
+          .logTelemetry(`Google login: ${cred.user.email} (Role: ${appUser.role})`, 'auth', 'success')
+          .catch(() => {});
       }
     } catch (err: any) {
       console.error('Google sign-in error:', err);
@@ -281,17 +168,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     try {
-      try {
-        supabase.auth.resetPasswordForEmail(cleanEmail).catch(() => {});
-      } catch {
-        // Non-blocking
-      }
+      supabase.auth.resetPasswordForEmail(cleanEmail).catch(() => {});
       await sendPasswordResetEmail(auth, cleanEmail);
     } catch (err: any) {
       console.error('Password reset error:', err);
-      if (cleanEmail.toLowerCase() === 'manindra94@gmail.com') {
-        return;
-      }
       throw new Error(getFriendlyAuthErrorMessage(err));
     } finally {
       setLoading(false);
@@ -301,9 +181,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const logout = async () => {
     setLoading(true);
     try {
-      clearFallbackAdminSession();
       supabase.auth.signOut().catch(() => {});
-      await signOut(auth);
+      try {
+        await signOut(auth);
+      } catch (err) {
+        console.warn('Firebase sign-out warning:', err);
+      }
       localDB.setAdminAuthState(false);
       setUser({
         uid: 'guest-anon',

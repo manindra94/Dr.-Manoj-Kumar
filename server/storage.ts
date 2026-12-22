@@ -341,9 +341,11 @@ class SqliteStorageEngine {
     subscribers: any[];
     submissions: any[];
     telemetry: any[];
-  }): void {
+  }, manageTransaction: boolean = true): void {
     const now = new Date().toISOString();
-    this.db.exec('BEGIN');
+    if (manageTransaction) {
+      this.db.exec('BEGIN');
+    }
     try {
       const upsertDoc = this.db.prepare('INSERT OR REPLACE INTO site_documents (key, data, updated_at) VALUES (?, ?, ?)');
       upsertDoc.run('profile', JSON.stringify(payload.profile), now);
@@ -536,9 +538,17 @@ class SqliteStorageEngine {
         );
       });
 
-      this.db.exec('COMMIT');
+      if (manageTransaction) {
+        this.db.exec('COMMIT');
+      }
     } catch (err) {
-      this.db.exec('ROLLBACK');
+      if (manageTransaction) {
+        try {
+          this.db.exec('ROLLBACK');
+        } catch {
+          // ignore rollback error
+        }
+      }
       throw err;
     }
   }
@@ -732,46 +742,57 @@ class SqliteStorageEngine {
   }
 
   public resetToDefaults() {
-    this.db.exec(`
-      DELETE FROM site_documents;
-      DELETE FROM publications;
-      DELETE FROM blog_posts;
-      DELETE FROM gallery_items;
-      DELETE FROM tasks;
-      DELETE FROM messages;
-      DELETE FROM sessions;
-      DELETE FROM subscribers;
-      DELETE FROM submissions;
-      DELETE FROM telemetry_logs;
-    `);
-    this.populateAllData({
-      profile: MANOJ_KUMAR_PROFILE,
-      homepage: MOCK_HOMEPAGE_CONTENT,
-      verticals: MOCK_TECHNICAL_VERTICALS,
-      career: MOCK_CAREER_JOURNEY,
-      academic: MOCK_ACADEMIC_FOUNDATION,
-      awards: MOCK_AWARDS,
-      analytics: MOCK_ANALYTICS,
-      settings: DEFAULT_SETTINGS,
-      pubs: MOCK_PUBLICATIONS,
-      blogs: MOCK_BLOG_POSTS,
-      gallery: MOCK_GALLERY,
-      tasks: MOCK_TASK_REMINDERS,
-      sessions: MOCK_ACTIVE_SESSIONS,
-      messages: MOCK_MESSAGES,
-      subscribers: MOCK_SUBSCRIBERS,
-      submissions: MOCK_SUBMISSIONS,
-      telemetry: [
-        {
-          id: `tel-${Date.now()}`,
-          timestamp: new Date().toISOString().replace('T', ' ').substring(0, 19) + ' UTC',
-          event: 'SQLite database reset to scientific factory defaults',
-          type: 'system',
-          status: 'info'
-        },
-        ...MOCK_TELEMETRY
-      ]
-    });
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.db.exec(`
+        DELETE FROM site_documents;
+        DELETE FROM publications;
+        DELETE FROM blog_posts;
+        DELETE FROM gallery_items;
+        DELETE FROM tasks;
+        DELETE FROM messages;
+        DELETE FROM sessions;
+        DELETE FROM subscribers;
+        DELETE FROM submissions;
+        DELETE FROM telemetry_logs;
+      `);
+      this.populateAllData({
+        profile: MANOJ_KUMAR_PROFILE,
+        homepage: MOCK_HOMEPAGE_CONTENT,
+        verticals: MOCK_TECHNICAL_VERTICALS,
+        career: MOCK_CAREER_JOURNEY,
+        academic: MOCK_ACADEMIC_FOUNDATION,
+        awards: MOCK_AWARDS,
+        analytics: MOCK_ANALYTICS,
+        settings: DEFAULT_SETTINGS,
+        pubs: MOCK_PUBLICATIONS,
+        blogs: MOCK_BLOG_POSTS,
+        gallery: MOCK_GALLERY,
+        tasks: MOCK_TASK_REMINDERS,
+        sessions: MOCK_ACTIVE_SESSIONS,
+        messages: MOCK_MESSAGES,
+        subscribers: MOCK_SUBSCRIBERS,
+        submissions: MOCK_SUBMISSIONS,
+        telemetry: [
+          {
+            id: `tel-${Date.now()}`,
+            timestamp: new Date().toISOString().replace('T', ' ').substring(0, 19) + ' UTC',
+            event: 'SQLite database reset to scientific factory defaults',
+            type: 'system',
+            status: 'info'
+          },
+          ...MOCK_TELEMETRY
+        ]
+      }, false);
+      this.db.exec('COMMIT');
+    } catch (err) {
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        // ignore rollback errors if transaction already closed
+      }
+      throw err;
+    }
     return this.getBootstrapData();
   }
 
@@ -883,21 +904,23 @@ class SqliteStorageEngine {
     const rows = this.db.prepare('SELECT * FROM publications ORDER BY sort_order ASC, year DESC').all();
     let list = rows.map((r) => this.mapPublication(r));
     if (filter?.type && filter.type !== 'All') {
-      list = list.filter((p) => p.type.toLowerCase() === filter.type!.toLowerCase());
+      const t = filter.type.toLowerCase();
+      list = list.filter((p) => String(p.type || '').toLowerCase() === t);
     }
     if (filter?.tag) {
-      list = list.filter((p) => p.tags.some((t) => t.toLowerCase() === filter.tag!.toLowerCase()));
+      const tg = filter.tag.toLowerCase();
+      list = list.filter((p) => (Array.isArray(p.tags) ? p.tags : []).some((x) => String(x || '').toLowerCase() === tg));
     }
     if (filter?.year) {
-      list = list.filter((p) => p.year === Number(filter.year));
+      list = list.filter((p) => Number(p.year) === Number(filter.year));
     }
     if (filter?.search) {
       const q = filter.search.toLowerCase();
       list = list.filter((p) =>
-        p.title.toLowerCase().includes(q) ||
-        p.abstract.toLowerCase().includes(q) ||
-        p.authors.toLowerCase().includes(q) ||
-        p.journal.toLowerCase().includes(q)
+        String(p.title || '').toLowerCase().includes(q) ||
+        String(p.abstract || '').toLowerCase().includes(q) ||
+        String(p.authors || '').toLowerCase().includes(q) ||
+        String(p.journal || '').toLowerCase().includes(q)
       );
     }
     return list;
@@ -913,11 +936,15 @@ class SqliteStorageEngine {
     const minRow = this.db.prepare('SELECT MIN(sort_order) as minOrder FROM publications').get() as { minOrder: number | null };
     const nextOrder = (minRow?.minOrder ?? 0) - 1;
     const now = new Date().toISOString();
+    const parsedYear = Number(item.year);
+    const safeYear = Number.isFinite(parsedYear) ? Math.min(2100, Math.max(1980, Math.floor(parsedYear))) : new Date().getFullYear();
+    const parsedCitations = Number(item.citations);
+    const safeCitations = Number.isFinite(parsedCitations) ? Math.max(0, Math.floor(parsedCitations)) : 0;
     const newPub: StoredPublication = {
       id,
       title: String(item.title || 'Untitled Publication'),
       type: String(item.type || 'Journal'),
-      year: Number(item.year || new Date().getFullYear()),
+      year: safeYear,
       doi: String(item.doi || ''),
       patentNo: String(item.patentNo || ''),
       confProc: String(item.confProc || ''),
@@ -925,7 +952,7 @@ class SqliteStorageEngine {
       journal: String(item.journal || 'Materials & Additive Manufacturing Review'),
       abstract: String(item.abstract || ''),
       tags: Array.isArray(item.tags) ? item.tags.map(String) : ['Additive Manufacturing'],
-      citations: Number(item.citations || 0),
+      citations: safeCitations,
       url: String(item.url || (item.doi ? `https://doi.org/${item.doi}` : 'https://doi.org')),
       coverImage: item.coverImage ? String(item.coverImage) : '',
       isSavedOffline: Boolean(item.isSavedOffline),
@@ -963,12 +990,16 @@ class SqliteStorageEngine {
   public updatePublication(id: string, patch: any) {
     const existing = this.getPublicationById(id);
     if (!existing) return null;
+    const rawYear = patch.year !== undefined ? Number(patch.year) : existing.year;
+    const safeYear = Number.isFinite(rawYear) ? Math.min(2100, Math.max(1980, Math.floor(rawYear))) : existing.year;
+    const rawCitations = patch.citations !== undefined ? Number(patch.citations) : existing.citations;
+    const safeCitations = Number.isFinite(rawCitations) ? Math.max(0, Math.floor(rawCitations)) : existing.citations;
     const updated: StoredPublication = {
       ...existing,
       ...patch,
       id,
-      year: patch.year !== undefined ? Number(patch.year) : existing.year,
-      citations: patch.citations !== undefined ? Number(patch.citations) : existing.citations,
+      year: safeYear,
+      citations: safeCitations,
       tags: Array.isArray(patch.tags) ? patch.tags.map(String) : existing.tags
     };
 
@@ -1024,14 +1055,15 @@ class SqliteStorageEngine {
       list = list.filter((b) => b.status === filter.status);
     }
     if (filter?.tag) {
-      list = list.filter((b) => b.tags.some((t) => t.toLowerCase() === filter.tag!.toLowerCase()));
+      const tg = filter.tag.toLowerCase();
+      list = list.filter((b) => (Array.isArray(b.tags) ? b.tags : []).some((t) => String(t || '').toLowerCase() === tg));
     }
     if (filter?.search) {
       const q = filter.search.toLowerCase();
       list = list.filter((b) =>
-        b.title.toLowerCase().includes(q) ||
-        b.excerpt.toLowerCase().includes(q) ||
-        b.content.toLowerCase().includes(q)
+        String(b.title || '').toLowerCase().includes(q) ||
+        String(b.excerpt || '').toLowerCase().includes(q) ||
+        String(b.content || '').toLowerCase().includes(q)
       );
     }
     return list;
@@ -1060,7 +1092,7 @@ class SqliteStorageEngine {
       imageUrl: String(item.imageUrl || item.coverImage || ''),
       isFeatured: Boolean(item.isFeatured),
       isSavedOffline: Boolean(item.isSavedOffline),
-      likesCount: Number(item.likesCount || 0),
+      likesCount: Number.isFinite(Number(item.likesCount)) ? Math.max(0, Math.floor(Number(item.likesCount))) : 0,
       likedBy: Array.isArray(item.likedBy) ? item.likedBy : [],
       comments: Array.isArray(item.comments) ? item.comments : []
     };
@@ -1120,7 +1152,7 @@ class SqliteStorageEngine {
       updated.imageUrl || '',
       updated.isFeatured ? 1 : 0,
       updated.isSavedOffline ? 1 : 0,
-      Number(updated.likesCount || 0),
+      Number.isFinite(Number(updated.likesCount)) ? Math.max(0, Math.floor(Number(updated.likesCount))) : 0,
       JSON.stringify(updated.likedBy || []),
       JSON.stringify(updated.comments || []),
       id
@@ -1295,7 +1327,8 @@ class SqliteStorageEngine {
   }
 
   public addCareerMilestone(milestone: any) {
-    const list = this.getCareerJourney();
+    const raw = this.getCareerJourney();
+    const list = Array.isArray(raw) ? [...raw] : [];
     list.push(milestone);
     this.setDoc('career_journey', list);
     return list;
@@ -1332,7 +1365,8 @@ class SqliteStorageEngine {
   }
 
   public addAcademicDegree(degree: any) {
-    const list = this.getAcademicFoundation();
+    const raw = this.getAcademicFoundation();
+    const list = Array.isArray(raw) ? [...raw] : [];
     list.push(degree);
     this.setDoc('academic_foundation', list);
     return list;
@@ -1369,7 +1403,8 @@ class SqliteStorageEngine {
   }
 
   public addAward(award: any) {
-    const list = this.getAwards();
+    const raw = this.getAwards();
+    const list = Array.isArray(raw) ? [...raw] : [];
     list.unshift(award);
     this.setDoc('awards', list);
     return list;
@@ -1560,13 +1595,21 @@ class SqliteStorageEngine {
       subscribedAt: new Date().toISOString(),
       status: 'active'
     };
-    this.db.prepare('INSERT INTO subscribers (id, email, subscribed_at, status) VALUES (?, ?, ?, ?)').run(
-      sub.id,
-      sub.email,
-      sub.subscribedAt,
-      sub.status
-    );
-    return { subscriber: sub, alreadyExists: false };
+    try {
+      this.db.prepare('INSERT INTO subscribers (id, email, subscribed_at, status) VALUES (?, ?, ?, ?)').run(
+        sub.id,
+        sub.email,
+        sub.subscribedAt,
+        sub.status
+      );
+      return { subscriber: sub, alreadyExists: false };
+    } catch (err: any) {
+      const concurrent = this.db.prepare('SELECT * FROM subscribers WHERE email = ?').get(normalized);
+      if (concurrent) {
+        return { subscriber: this.mapSubscriber(concurrent), alreadyExists: true };
+      }
+      throw err;
+    }
   }
 
   public deleteSubscriber(id: string) {
@@ -1644,7 +1687,7 @@ class SqliteStorageEngine {
 
   // --- Telemetry ---
   public getTelemetry() {
-    return this.db.prepare('SELECT * FROM telemetry_logs ORDER BY id DESC LIMIT 50').all();
+    return this.db.prepare('SELECT * FROM telemetry_logs ORDER BY rowid DESC LIMIT 50').all();
   }
 
   public addTelemetry(event: string, type: string = 'system', status: string = 'info') {

@@ -108,6 +108,17 @@ export class FirebaseBackendService {
     if (typeof clean.patentNo === 'string') clean.patentNo = clean.patentNo.slice(0, 160);
     if (typeof clean.confProc === 'string') clean.confProc = clean.confProc.slice(0, 200);
     if (typeof clean.userNotes === 'string') clean.userNotes = clean.userNotes.slice(0, 5000);
+    if (clean.year !== undefined) {
+      const y = Number(clean.year);
+      clean.year = Number.isFinite(y) ? Math.min(2100, Math.max(1980, Math.floor(y))) : new Date().getFullYear();
+    }
+    if (clean.citations !== undefined) {
+      const c = Number(clean.citations);
+      clean.citations = Number.isFinite(c) ? Math.max(0, Math.floor(c)) : 0;
+    }
+    if (clean.type !== undefined && !['Journal', 'Patent', 'Conference'].includes(clean.type)) {
+      clean.type = 'Journal';
+    }
     if ('coverImage' in clean) {
       clean.coverImage = this.sanitizeFirestoreImageUrl(clean.coverImage, 500);
     }
@@ -228,6 +239,7 @@ export class FirebaseBackendService {
         }
       }
     } catch (err) {
+      this.isInitialized = false;
       handleFirestoreError(err, OperationType.WRITE, 'content/seed');
     }
   }
@@ -301,7 +313,7 @@ export class FirebaseBackendService {
       if (pubSnap && !pubSnap.empty) {
         const pubs: Publication[] = [];
         pubSnap.forEach((d) => pubs.push({ id: d.id, ...d.data() } as Publication));
-        pubs.sort((a, b) => b.year - a.year);
+        pubs.sort((a, b) => (Number(b.year) || 0) - (Number(a.year) || 0));
         out.publications = pubs;
       }
 
@@ -334,13 +346,7 @@ export class FirebaseBackendService {
           callback(snap.data() as UserProfile);
         }
       },
-      (err) => {
-        if (auth.currentUser) {
-          handleFirestoreError(err, OperationType.GET, path);
-        } else {
-          console.warn('Firestore profile listener notice:', err.message);
-        }
-      }
+      (err) => this.handleListenerError(err, OperationType.GET, path)
     );
   }
 
@@ -353,13 +359,7 @@ export class FirebaseBackendService {
           callback(snap.data() as SiteContent['homepage']);
         }
       },
-      (err) => {
-        if (auth.currentUser) {
-          handleFirestoreError(err, OperationType.GET, path);
-        } else {
-          console.warn('Firestore homepage listener notice:', err.message);
-        }
-      }
+      (err) => this.handleListenerError(err, OperationType.GET, path)
     );
   }
 
@@ -372,13 +372,7 @@ export class FirebaseBackendService {
           callback(snap.data().items as CareerMilestone[]);
         }
       },
-      (err) => {
-        if (auth.currentUser) {
-          handleFirestoreError(err, OperationType.GET, path);
-        } else {
-          console.warn('Firestore career listener notice:', err.message);
-        }
-      }
+      (err) => this.handleListenerError(err, OperationType.GET, path)
     );
   }
 
@@ -391,13 +385,7 @@ export class FirebaseBackendService {
           callback(snap.data().items as AcademicDegree[]);
         }
       },
-      (err) => {
-        if (auth.currentUser) {
-          handleFirestoreError(err, OperationType.GET, path);
-        } else {
-          console.warn('Firestore academic listener notice:', err.message);
-        }
-      }
+      (err) => this.handleListenerError(err, OperationType.GET, path)
     );
   }
 
@@ -410,13 +398,7 @@ export class FirebaseBackendService {
           callback(snap.data().items as AwardItem[]);
         }
       },
-      (err) => {
-        if (auth.currentUser) {
-          handleFirestoreError(err, OperationType.GET, path);
-        } else {
-          console.warn('Firestore awards listener notice:', err.message);
-        }
-      }
+      (err) => this.handleListenerError(err, OperationType.GET, path)
     );
   }
 
@@ -430,16 +412,10 @@ export class FirebaseBackendService {
         snap.forEach((docSnap) => {
           pubs.push({ id: docSnap.id, ...docSnap.data() } as Publication);
         });
-        pubs.sort((a, b) => b.year - a.year);
+        pubs.sort((a, b) => (Number(b.year) || 0) - (Number(a.year) || 0));
         callback(pubs);
       },
-      (err) => {
-        if (auth.currentUser) {
-          handleFirestoreError(err, OperationType.LIST, path);
-        } else {
-          console.warn('Firestore publications listener notice:', err.message);
-        }
-      }
+      (err) => this.handleListenerError(err, OperationType.LIST, path)
     );
   }
 
@@ -455,13 +431,7 @@ export class FirebaseBackendService {
         });
         callback(posts);
       },
-      (err) => {
-        if (auth.currentUser) {
-          handleFirestoreError(err, OperationType.LIST, path);
-        } else {
-          console.warn('Firestore blog_posts listener notice:', err.message);
-        }
-      }
+      (err) => this.handleListenerError(err, OperationType.LIST, path)
     );
   }
 
@@ -477,13 +447,7 @@ export class FirebaseBackendService {
         });
         callback(items);
       },
-      (err) => {
-        if (auth.currentUser) {
-          handleFirestoreError(err, OperationType.LIST, path);
-        } else {
-          console.warn('Firestore gallery_items listener notice:', err.message);
-        }
-      }
+      (err) => this.handleListenerError(err, OperationType.LIST, path)
     );
   }
 
@@ -496,13 +460,7 @@ export class FirebaseBackendService {
           callback(snap.data() as AnalyticsData);
         }
       },
-      (err) => {
-        if (auth.currentUser) {
-          handleFirestoreError(err, OperationType.GET, path);
-        } else {
-          console.warn('Firestore analytics listener notice:', err.message);
-        }
-      }
+      (err) => this.handleListenerError(err, OperationType.GET, path)
     );
   }
 
@@ -515,26 +473,20 @@ export class FirebaseBackendService {
           callback(snap.data() as SystemSettings);
         }
       },
-      (err) => {
-        if (auth.currentUser) {
-          handleFirestoreError(err, OperationType.GET, path);
-        } else {
-          console.warn('Firestore settings listener notice:', err.message);
-        }
-      }
+      (err) => this.handleListenerError(err, OperationType.GET, path)
     );
   }
 
   // --- Admin-Scoped Real-time Listeners (ONLY invoke when verified Admin is signed in) ---
 
   private handleListenerError(err: any, op: OperationType, path: string) {
-    const code = err?.code || '';
-    const msg = err?.message || String(err || '');
-    if (code === 'unavailable' || msg.includes('offline') || msg.includes('Could not reach Cloud Firestore backend')) {
-      console.warn(`Firestore listener offline notice (${path}):`, msg);
-      return;
-    }
-    handleFirestoreError(err, op, path);
+    const errInfo = {
+      error: err instanceof Error ? err.message : String(err || ''),
+      operationType: op,
+      path,
+      code: err?.code || 'unknown'
+    };
+    console.warn('Firestore listener notice:', JSON.stringify(errInfo));
   }
 
   public subscribeMessages(callback: (messages: ContactMessage[]) => void) {
@@ -547,7 +499,7 @@ export class FirebaseBackendService {
         snap.forEach((docSnap) => {
           msgs.push({ id: docSnap.id, ...docSnap.data() } as ContactMessage);
         });
-        msgs.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+        msgs.sort((a, b) => (new Date(b.createdAt).getTime() || 0) - (new Date(a.createdAt).getTime() || 0));
         callback(msgs);
       },
       (err) => this.handleListenerError(err, OperationType.LIST, path)
@@ -638,7 +590,7 @@ export class FirebaseBackendService {
     if (!this.canWriteAsVerifiedAdmin()) return;
     const path = 'content/homepage';
     try {
-      await setDoc(doc(firestore, 'content', 'homepage'), partial, { merge: true });
+      await setDoc(doc(firestore, 'content', 'homepage'), this.stripUndefined(partial), { merge: true });
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, path);
     }
@@ -648,7 +600,7 @@ export class FirebaseBackendService {
     if (!this.canWriteAsVerifiedAdmin()) return;
     const path = 'content/career';
     try {
-      await setDoc(doc(firestore, 'content', 'career'), { items });
+      await setDoc(doc(firestore, 'content', 'career'), { items: items.map((i) => this.stripUndefined(i)) });
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, path);
     }
@@ -658,7 +610,7 @@ export class FirebaseBackendService {
     if (!this.canWriteAsVerifiedAdmin()) return;
     const path = 'content/academic';
     try {
-      await setDoc(doc(firestore, 'content', 'academic'), { items });
+      await setDoc(doc(firestore, 'content', 'academic'), { items: items.map((i) => this.stripUndefined(i)) });
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, path);
     }
@@ -668,7 +620,7 @@ export class FirebaseBackendService {
     if (!this.canWriteAsVerifiedAdmin()) return;
     const path = 'content/awards';
     try {
-      await setDoc(doc(firestore, 'content', 'awards'), { items });
+      await setDoc(doc(firestore, 'content', 'awards'), { items: items.map((i) => this.stripUndefined(i)) });
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, path);
     }
@@ -785,7 +737,7 @@ export class FirebaseBackendService {
     if (!this.canWriteAsVerifiedAdmin()) return;
     const path = 'analytics/overview';
     try {
-      await setDoc(doc(firestore, 'analytics', 'overview'), partial, { merge: true });
+      await setDoc(doc(firestore, 'analytics', 'overview'), this.stripUndefined(partial), { merge: true });
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, path);
     }
@@ -795,7 +747,7 @@ export class FirebaseBackendService {
     if (!this.canWriteAsVerifiedAdmin()) return;
     const path = 'settings/global';
     try {
-      await setDoc(doc(firestore, 'settings', 'global'), partial, { merge: true });
+      await setDoc(doc(firestore, 'settings', 'global'), this.stripUndefined(partial), { merge: true });
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, path);
     }
@@ -804,7 +756,7 @@ export class FirebaseBackendService {
   // --- Contact Messages ---
 
   public async sendContactMessage(msg: Omit<ContactMessage, 'id' | 'createdAt' | 'status'>) {
-    const id = `msg-${Date.now()}`;
+    const id = `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const newMsg = {
       name: String(msg.name || 'Researcher').slice(0, 120),
       email: String(msg.email || '').slice(0, 180),
@@ -873,22 +825,23 @@ export class FirebaseBackendService {
   // --- Researcher Submissions ---
 
   public async addSubmission(sub: ResearcherSubmission) {
-    const path = `submissions/${sub.id}`;
+    const safeId = String(sub.id || `sub-${Date.now()}`).slice(0, 128);
+    const path = `submissions/${safeId}`;
     const cleanSub = this.stripUndefined({
-      id: sub.id.slice(0, 128),
-      researcher_name: sub.researcher_name.slice(0, 120),
-      researcher_email: sub.researcher_email.slice(0, 180),
-      affiliation: (sub.affiliation || 'Research Scholar').slice(0, 200),
+      id: safeId,
+      researcher_name: String(sub.researcher_name || 'External Researcher').slice(0, 120),
+      researcher_email: String(sub.researcher_email || '').slice(0, 180),
+      affiliation: String(sub.affiliation || 'Research Scholar').slice(0, 200),
       submission_type: sub.submission_type,
-      title: sub.title.slice(0, 300),
-      description: sub.description.slice(0, 4000),
-      category: sub.category ? sub.category.slice(0, 80) : undefined,
+      title: String(sub.title || 'Untitled Submission').slice(0, 300),
+      description: String(sub.description || '').slice(0, 4000),
+      category: sub.category ? String(sub.category).slice(0, 80) : undefined,
       raw_payload: sub.raw_payload && typeof sub.raw_payload === 'object' ? sub.raw_payload : {},
       status: sub.status || 'pending',
       created_at: sub.created_at || new Date().toISOString()
     });
     try {
-      await setDoc(doc(firestore, 'submissions', sub.id), cleanSub);
+      await setDoc(doc(firestore, 'submissions', safeId), cleanSub);
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, path);
     }
@@ -900,9 +853,9 @@ export class FirebaseBackendService {
     try {
       await updateDoc(doc(firestore, 'submissions', id), {
         status,
-        admin_review_notes: notes,
+        admin_review_notes: String(notes || '').slice(0, 1000),
         reviewed_at: new Date().toISOString(),
-        reviewed_by: reviewedBy
+        reviewed_by: String(reviewedBy || 'Admin').slice(0, 120)
       });
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, path);
@@ -915,7 +868,7 @@ export class FirebaseBackendService {
     if (!this.canWriteAsVerifiedAdmin()) return;
     const path = `tasks/${task.id}`;
     try {
-      await setDoc(doc(firestore, 'tasks', task.id), task);
+      await setDoc(doc(firestore, 'tasks', task.id), this.stripUndefined(task));
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, path);
     }
@@ -925,7 +878,7 @@ export class FirebaseBackendService {
     if (!this.canWriteAsVerifiedAdmin()) return;
     const path = `tasks/${id}`;
     try {
-      await updateDoc(doc(firestore, 'tasks', id), partial);
+      await updateDoc(doc(firestore, 'tasks', id), this.stripUndefined(partial));
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, path);
     }
@@ -945,7 +898,7 @@ export class FirebaseBackendService {
     if (!this.canWriteAsVerifiedAdmin()) return;
     const path = `sessions/${session.id}`;
     try {
-      await setDoc(doc(firestore, 'sessions', session.id), session);
+      await setDoc(doc(firestore, 'sessions', session.id), this.stripUndefined(session));
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, path);
     }

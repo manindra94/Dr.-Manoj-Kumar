@@ -16,6 +16,7 @@ import { localDB, StorageState } from '../../lib/db';
 import { useAuth } from '../../lib/AuthContext';
 import { ActiveTab, Publication } from '../../types';
 import { EditHomeModal } from '../modals/EditHomeModal';
+import { getSafeExternalUrl } from '../../lib/url';
 
 interface HomeViewProps {
   setActiveTab: (tab: ActiveTab) => void;
@@ -307,15 +308,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
               <div className="flex items-center justify-between pt-2 border-t border-[#1c2b3c]/60 text-xs font-mono">
                 <span className="text-slate-400">Citations: {pub.citations}</span>
-                <a
-                  href={pub.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-[#2fd9f4] hover:underline flex items-center gap-1"
-                >
-                  <span>View Paper</span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
+                {getSafeExternalUrl(pub.url) && (
+                  <a
+                    href={getSafeExternalUrl(pub.url)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[#2fd9f4] hover:underline flex items-center gap-1"
+                  >
+                    <span>View Paper</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
               </div>
             </div>
           ))}
@@ -325,10 +328,18 @@ export const HomeView: React.FC<HomeViewProps> = ({
       {/* Footer Credentials */}
       <footer className="pt-8 border-t border-[#1c2b3c] space-y-4 text-center font-mono text-xs text-[#c6c6cd]">
         <div className="flex flex-wrap justify-center gap-4 text-[#2fd9f4]">
-          <a href={profile.links.orcid} target="_blank" rel="noreferrer" className="hover:underline">ORCID</a>
-          <a href={profile.links.googleScholar} target="_blank" rel="noreferrer" className="hover:underline">Google Scholar</a>
-          <a href={profile.links.researchGate} target="_blank" rel="noreferrer" className="hover:underline">ResearchGate</a>
-          <a href={profile.links.csirProfile} target="_blank" rel="noreferrer" className="hover:underline">CSIR-IMMT</a>
+          {getSafeExternalUrl(profile.links?.orcid, { isOrcid: true }) && (
+            <a href={getSafeExternalUrl(profile.links?.orcid, { isOrcid: true })} target="_blank" rel="noopener noreferrer" className="hover:underline">ORCID</a>
+          )}
+          {getSafeExternalUrl(profile.links?.googleScholar) && (
+            <a href={getSafeExternalUrl(profile.links?.googleScholar)} target="_blank" rel="noopener noreferrer" className="hover:underline">Google Scholar</a>
+          )}
+          {getSafeExternalUrl(profile.links?.researchGate) && (
+            <a href={getSafeExternalUrl(profile.links?.researchGate)} target="_blank" rel="noopener noreferrer" className="hover:underline">ResearchGate</a>
+          )}
+          {getSafeExternalUrl(profile.links?.csirProfile) && (
+            <a href={getSafeExternalUrl(profile.links?.csirProfile)} target="_blank" rel="noopener noreferrer" className="hover:underline">CSIR-IMMT</a>
+          )}
         </div>
         <p>
           © {new Date().getFullYear()}{' '}

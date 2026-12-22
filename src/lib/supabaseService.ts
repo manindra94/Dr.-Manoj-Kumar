@@ -19,16 +19,16 @@ export interface SupabaseHealthStatus {
 
 export class SupabaseService {
   private lastHealthCheck: SupabaseHealthStatus = {
-    connected: true,
+    connected: false,
     projectId: SUPABASE_PROJECT_ID,
     url: SUPABASE_URL,
     lastChecked: new Date().toISOString(),
     tables: {
-      publications: true,
-      blog_posts: true,
-      gallery_items: true,
-      inquiries: true,
-      researcher_submissions: true
+      publications: false,
+      blog_posts: false,
+      gallery_items: false,
+      inquiries: false,
+      researcher_submissions: false
     }
   };
 
@@ -110,7 +110,11 @@ export class SupabaseService {
         authors: item.authors || '',
         journal: item.journal || '',
         abstract: item.abstract || '',
-        tags: Array.isArray(item.tags) ? item.tags : (typeof item.tags === 'string' ? item.tags.split(',').map((t: string) => t.trim()) : []),
+        tags: Array.isArray(item.tags)
+          ? item.tags
+          : typeof item.tags === 'string'
+            ? item.tags.split(',').map((t: string) => t.trim()).filter(Boolean)
+            : [],
         citations: Number(item.citations) || 0,
         url: item.url || '',
         coverImage: item.cover_image,
@@ -181,12 +185,12 @@ export class SupabaseService {
       if (error || !data) return [];
 
       return data.map((item: any) => ({
-        id: item.id,
-        logCode: item.log_code || `LOG_${item.id.slice(0, 6)}`,
-        title: item.title,
+        id: String(item.id || ''),
+        logCode: item.log_code || `LOG_${String(item.id || '').slice(0, 6)}`,
+        title: String(item.title || 'Untitled Research Log'),
         date: item.date || new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
         readTime: item.read_time || '5 min read',
-        excerpt: item.abstract || item.excerpt || (item.content ? item.content.slice(0, 160) : ''),
+        excerpt: item.abstract || item.excerpt || (item.content ? String(item.content).slice(0, 160) : ''),
         content: item.content || '',
         status: (item.status === 'DRAFTING' || item.status === 'INTERNAL_REVIEW') ? item.status : 'PUBLISHED',
         tags: Array.isArray(item.tags) ? item.tags : ['Research'],
@@ -389,13 +393,12 @@ export class SupabaseService {
       const { error } = await supabase.from('researcher_submissions').insert(record);
       if (error) {
         console.warn('Supabase submitResearcherForm error:', error);
-        // Fallback: we still store it in local state so submission is never lost
-        return { success: true, id };
+        return { success: false, id, error: error.message || 'Supabase submission insert failed' };
       }
       return { success: true, id };
     } catch (err: any) {
       console.warn('Supabase submitResearcherForm exception:', err);
-      return { success: true, id };
+      return { success: false, id, error: err?.message || 'Network error while saving submission' };
     }
   }
 

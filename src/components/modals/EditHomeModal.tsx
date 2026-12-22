@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { X, Save, Layers, Check, AlertCircle, Plus, Trash2 } from 'lucide-react';
 import { localDB, StorageState } from '../../lib/db';
 import { TechnicalVertical } from '../../types';
@@ -43,6 +43,20 @@ export const EditHomeModal: React.FC<EditHomeModalProps> = ({
   });
 
   const [isSaving, setIsSaving] = useState(false);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen && closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }, [isOpen]);
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -129,7 +143,8 @@ export const EditHomeModal: React.FC<EditHomeModalProps> = ({
       });
 
       setSavedSuccess(true);
-      setTimeout(() => {
+      if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = setTimeout(() => {
         setSavedSuccess(false);
         onClose();
       }, 700);

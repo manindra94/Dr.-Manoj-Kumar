@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Save, FileText, Plus, Upload, Camera, Image as ImageIcon } from 'lucide-react';
 import { localDB } from '../../lib/db';
+import { validateImageFile } from '../../lib/url';
 import { Publication } from '../../types';
 
 interface PublicationModalProps {
@@ -41,10 +42,10 @@ export const PublicationModal: React.FC<PublicationModalProps> = ({
       setConfProc(publicationToEdit.confProc || '');
       setAuthors(publicationToEdit.authors);
       setJournal(publicationToEdit.journal);
-      setAbstract(publicationToEdit.abstract);
-      setTags(publicationToEdit.tags.join(', '));
-      setCitations(publicationToEdit.citations);
-      setUrl(publicationToEdit.url);
+      setAbstract(publicationToEdit.abstract || '');
+      setTags(Array.isArray(publicationToEdit.tags) ? publicationToEdit.tags.join(', ') : '');
+      setCitations(Number(publicationToEdit.citations) || 0);
+      setUrl(publicationToEdit.url || '');
       setCoverImage(publicationToEdit.coverImage || '');
     } else {
       setTitle('');
@@ -68,17 +69,21 @@ export const PublicationModal: React.FC<PublicationModalProps> = ({
 
   const handleFileUpload = (file: File) => {
     setUploadError(null);
-    if (!file.type.startsWith('image/')) {
-      setUploadError('Please select a valid image file (PNG, JPG, WebP, etc.).');
+    const errMsg = validateImageFile(file);
+    if (errMsg) {
+      setUploadError(errMsg);
       return;
     }
 
     const reader = new FileReader();
     reader.onload = (e) => {
-      const result = e.target?.result as string;
+      const result = typeof e.target?.result === 'string' ? e.target.result : '';
       if (result) {
         setCoverImage(result);
       }
+    };
+    reader.onerror = () => {
+      setUploadError('Failed to read image file. Please try again.');
     };
     reader.readAsDataURL(file);
   };
@@ -114,43 +119,49 @@ export const PublicationModal: React.FC<PublicationModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setUploadError(null);
     const tagArray = tags.split(',').map((t) => t.trim()).filter(Boolean);
+    const safeYear = Number.isFinite(Number(year)) ? Math.min(2100, Math.max(1980, Math.floor(Number(year)))) : new Date().getFullYear();
+    const safeCitations = Number.isFinite(Number(citations)) ? Math.max(0, Math.floor(Number(citations))) : 0;
 
-    if (publicationToEdit) {
-      await localDB.updatePublication(publicationToEdit.id, {
-        title,
-        type,
-        year,
-        doi: doi || undefined,
-        patentNo: patentNo || undefined,
-        confProc: confProc || undefined,
-        authors,
-        journal,
-        abstract,
-        tags: tagArray,
-        citations,
-        url,
-        coverImage: coverImage || undefined
-      });
-    } else {
-      await localDB.addPublication({
-        title,
-        type,
-        year,
-        doi: doi || undefined,
-        patentNo: patentNo || undefined,
-        confProc: confProc || undefined,
-        authors,
-        journal,
-        abstract,
-        tags: tagArray,
-        citations,
-        url,
-        coverImage: coverImage || undefined
-      });
+    try {
+      if (publicationToEdit) {
+        await localDB.updatePublication(publicationToEdit.id, {
+          title: title.trim(),
+          type,
+          year: safeYear,
+          doi: doi.trim() || undefined,
+          patentNo: patentNo.trim() || undefined,
+          confProc: confProc.trim() || undefined,
+          authors: authors.trim(),
+          journal: journal.trim(),
+          abstract,
+          tags: tagArray,
+          citations: safeCitations,
+          url: url.trim(),
+          coverImage: coverImage || undefined
+        });
+      } else {
+        await localDB.addPublication({
+          title: title.trim(),
+          type,
+          year: safeYear,
+          doi: doi.trim() || undefined,
+          patentNo: patentNo.trim() || undefined,
+          confProc: confProc.trim() || undefined,
+          authors: authors.trim(),
+          journal: journal.trim(),
+          abstract,
+          tags: tagArray,
+          citations: safeCitations,
+          url: url.trim(),
+          coverImage: coverImage || undefined
+        });
+      }
+      onClose();
+    } catch (err: any) {
+      setUploadError(err?.message || 'Unable to save publication. Please try again.');
     }
-
-    onClose();
   };
 
   return (

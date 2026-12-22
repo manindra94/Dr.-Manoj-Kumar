@@ -46,6 +46,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
 
+  const closeTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+    };
+  }, []);
+
   useEffect(() => {
     if (isOpen) {
       setAuthMode('login');
@@ -53,6 +61,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setSuccessMsg(null);
       setEmail('');
       setPassword('');
+    } else if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
     }
   }, [isOpen]);
 
@@ -72,13 +83,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       } else {
         await loginWithEmail(email, password);
         setSuccessMsg('Admin credentials authenticated successfully!');
-        setTimeout(() => {
+        if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = setTimeout(() => {
           onSuccess?.();
           onClose();
         }, 700);
       }
     } catch (err: any) {
-      setError(err.message || 'Admin authentication failed. Please verify your credentials.');
+      setError(err?.message || 'Admin authentication failed. Please verify your credentials.');
     } finally {
       setIsSubmitting(false);
     }
@@ -93,12 +105,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     try {
       await loginWithGoogle();
       setSuccessMsg('Signed in with Google successfully!');
-      setTimeout(() => {
+      if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = setTimeout(() => {
         onSuccess?.();
         onClose();
       }, 700);
     } catch (err: any) {
-      setError(err.message || 'Google sign-in was cancelled or encountered an issue.');
+      setError(err?.message || 'Google sign-in was cancelled or encountered an issue.');
     } finally {
       setIsGoogleLoading(false);
     }
@@ -319,7 +332,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               <div className="text-[10px] text-[#ffc640]">Status: {isAdmin ? 'ADMINISTRATOR' : 'AUTHENTICATED'}</div>
             </div>
             <button
-              onClick={logout}
+              onClick={async () => {
+                try {
+                  await logout();
+                } catch (err: any) {
+                  setError(err?.message || 'Sign out failed. Please try again.');
+                }
+              }}
               className="px-2.5 py-1 rounded bg-rose-950/50 hover:bg-rose-900/70 text-rose-300 border border-rose-800/40 text-[11px] flex items-center gap-1"
             >
               <LogOut className="w-3 h-3" />
